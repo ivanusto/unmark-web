@@ -87,10 +87,10 @@
       </section>
 
       <div class="tabs-nav" role="tablist" aria-label="Tools">
-        <button class="tab-btn active" role="tab" id="tab-btn-text" aria-selected="true" aria-controls="tab-text" data-tab="tab-text" type="button">
+        <button class="tab-btn" role="tab" id="tab-btn-text" aria-selected="false" aria-controls="tab-text" data-tab="tab-text" tabindex="-1" type="button">
           <span aria-hidden="true">📝</span><span data-i18n="tabText">Text (Layer A)</span>
         </button>
-        <button class="tab-btn" role="tab" id="tab-btn-file" aria-selected="false" aria-controls="tab-file" data-tab="tab-file" tabindex="-1" type="button">
+        <button class="tab-btn active" role="tab" id="tab-btn-file" aria-selected="true" aria-controls="tab-file" data-tab="tab-file" type="button">
           <span aria-hidden="true">📁</span><span data-i18n="tabFile">Files &amp; media (metadata / C2PA)</span>
         </button>
         <button class="tab-btn" role="tab" id="tab-btn-inspect" aria-selected="false" aria-controls="tab-inspect" data-tab="tab-inspect" tabindex="-1" type="button">
@@ -98,7 +98,7 @@
         </button>
       </div>
 
-      <div class="tab-pane active" id="tab-text" role="tabpanel" aria-labelledby="tab-btn-text">
+      <div class="tab-pane" id="tab-text" role="tabpanel" aria-labelledby="tab-btn-text" hidden>
         <div class="main-card">
           <div class="options-bar">
             <div class="options-group">
@@ -174,7 +174,7 @@
         </div>
       </div>
 
-      <div class="tab-pane" id="tab-file" role="tabpanel" aria-labelledby="tab-btn-file" hidden>
+      <div class="tab-pane active" id="tab-file" role="tabpanel" aria-labelledby="tab-btn-file">
         <div class="main-card">
           <input type="file" id="file-input" class="sr-only" multiple accept=".png,.jpg,.jpeg,.webp,.avif,.heic,.heif,.bmp,.gif,.tif,.tiff,.mp4,.mov,.m4v,.m4a,.mp3,.wav,.flac,.txt,.md,.markdown,.html,.htm,.svg,.pdf,.docx,.odt,.epub" />
           <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-describedby="dropzone-desc">
