@@ -418,6 +418,32 @@ HTMLS = {
     "data_airline_not_ai": '<span data-airline="LH">Lufthansa</span>',
     "data_ai_mixed": ('<div data-aid="42" data-ai="gpt" data-airline="LH" data-ai-x="1" '
                       'data-ai_x="2">Hi</div>'),
+    # Upstream 6f8be67: data-ai* is read only from real start tags.
+    "data_ai_in_body_prose": '<p>Write data-ai="x" on the element.</p><div data-ai="y">Hi</div>',
+    "data_ai_value_other_quote": '<div data-ai-model="he said \'hi\'">Hi</div>',
+    "data_ai_value_other_quote_sq": "<div data-ai-model='say \"hi\"' id=a>Hi</div>",
+    "data_ai_multiline_value": '<div data-ai-note="line one\nline two" id="a">Hi</div>',
+    "data_ai_gt_in_other_value": '<a title="a > b" data-ai="x" href="/">go</a>',
+    "data_ai_unterminated_tag": '<p>ok</p><div data-ai="x" class="a"',
+    "data_ai_unterminated_quote": '<div data-ai="x" title="never closes>Hi</div>',
+    "data_ai_unquoted_value": "<div data-ai=gpt id=1>Hi</div>",
+    "data_ai_aid_airline": '<div data-aid="1" data-airline="LH">Hi</div>',
+    "data_ai_bare_only": '<div data-ai="x">Hi</div>',
+    "data_ai_underscore_tail": '<div data-ai_model="x">Hi</div>',
+    "data_ai_self_closing": '<img src="a.png" data-ai="x"/>',
+    "data_ai_self_closing_spaced": '<img src="a.png" data-ai="x" />',
+    "data_ai_in_comment": '<!-- <div data-ai="x"> -->\n<p>Hi</p>',
+    "data_ai_in_closing_tag": '<p>Hi</p data-ai="x"><br>',
+    "data_ai_doctype": '<!DOCTYPE html data-ai="x"><html><body>Hi</body></html>',
+    "data_ai_uppercase": '<DIV DATA-AI-X="1" Data-Ai="2">Hi</DIV>',
+    "data_ai_quote_after_non_equals": '<div title=it"s data-ai="x" id=2>Hi</div>',
+    "data_ai_quote_after_non_equals_gt": "<div title=a'b>Hi</div><p data-ai=\"x\">y</p>",
+    "data_ai_spaces_around_equals": '<div data-ai \t=\n "x" id="y">Hi</div>',
+    "data_ai_astral_letter_tag": '<\U0001d400 data-ai="x">Hi</\U0001d400>',
+    "data_ai_non_letter_after_lt": '< div data-ai="x">1 < 2 <3 data-ai="y"> done',
+    "data_ai_dotless_i": '<div data-a\u0131="x" DATA-A\u0130-x="y">Hi</div>',
+    "data_ai_many_tags": '<p data-ai="1">a</p><p data-ai-x=\'2\'>b</p><p>c</p><b data-ai_y="3" class=z>d</b>',
+    "data_ai_flood_no_gt": "<a " * 200000,
     "dotted_capital_i_before_jsonld": ('<p>\u0130stanbul</p><SCRIPT type="application/ld+json">'
                                        '{"digitalSourceType":"trainedAlgorithmicMedia"}</SCRIPT>'
                                        '<script>const city = "\u0130zmir";</script>'),
@@ -524,6 +550,15 @@ MARKDOWNS = {
     "comment_in_frontmatter": "---\ntitle: T\n# <!-- Claude -->\n---\nBody\n",
     "dotted_capital_i_before_uri": ("\u0130stanbul\n![one](DATA:IMAGE/png;base64,"
                                     + base64.b64encode(PNG_AI).decode() + ")\n"),
+    # Upstream 30ad179: line endings survive a clean, and an untouched
+    # frontmatter block is returned byte for byte.
+    "crlf_no_drop": "---\r\ntitle: Demo\r\nauthor: you\r\n---\r\nBody\r\n",
+    "crlf_with_drop": "---\r\ntitle: Demo\r\ngenerator: Claude\r\nauthor: you\r\n---\r\nBody\r\n",
+    "mixed_lf_crlf_block": "---\ntitle: Demo\r\ngenerator: Claude\nauthor: you\r\n---\nBody\n",
+    "all_dropped_body_blank_lines": "---\ngenerator: Claude\nmodel: gpt\n---\n\n\nBody\n",
+    "all_dropped_crlf_body_blank_lines": "---\r\ngenerator: Claude\r\n---\r\n\r\nBody\r\n",
+    "lf_regression_drop": "---\ntitle: Demo\ngenerator: Claude\n---\nBody\n",
+    "lf_no_drop_trailing_blank": "---\ntitle: Demo\n\n---\nBody\n",
 }
 
 

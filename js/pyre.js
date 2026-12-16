@@ -32,6 +32,11 @@
   const B_BOUNDARY =
     "(?:(?<=[" + W_CLASS + "])(?![" + W_CLASS + "])|(?<![" + W_CLASS + "])(?=[" + W_CLASS + "]))";
 
+  const RE_ASCII_WORD = /^[A-Za-z0-9_]$/;
+  // `\b` next to a literal ASCII word character needs one lookaround, not four.
+  const NOT_AFTER_W = "(?<![" + W_CLASS + "])";
+  const NOT_BEFORE_W = "(?![" + W_CLASS + "])";
+
   const RE_STRIP = new RegExp("^[" + S_CLASS + "]+|[" + S_CLASS + "]+$", "gu");
   const RE_SPLITLINES = /\r\n|[\n\v\f\r\x1c\x1d\x1e\x85\u2028\u2029]/u;
   const RE_ALL_SPACE = new RegExp("^[" + S_CLASS + "]*$", "u");
@@ -59,26 +64,43 @@
   function translatePyPattern(src, ignoreCase) {
     let out = "";
     let inClass = false;
+    // True when the token just emitted is a bare literal that is guaranteed to
+    // consume one ASCII word character (so a following `\b` only has to look
+    // at the character after it).
+    let prevWord = false;
     for (let k = 0; k < src.length; k++) {
       const c = src[k];
       if (c === "\\") {
         const n = src[k + 1];
         k++;
-        if (n === "b") out += inClass ? "\\b" : B_BOUNDARY;
+        if (n === "b" && !inClass) {
+          const nx = src[k + 1];
+          const nq = src[k + 2];
+          if (prevWord) {
+            out += NOT_BEFORE_W;
+          } else if (nx !== undefined && RE_ASCII_WORD.test(nx) &&
+              nq !== "?" && nq !== "*" && !(nq === "{" && (src[k + 3] === "0" || src[k + 3] === ","))) {
+            out += NOT_AFTER_W;
+          } else {
+            out += B_BOUNDARY;
+          }
+        } else if (n === "b") out += "\\b";
         else if (n === "s") out += inClass ? S_CLASS : "[" + S_CLASS + "]";
         else if (n === "w") out += inClass ? W_CLASS : "[" + W_CLASS + "]";
         else if (n === "d") out += "\\p{Nd}";
         else out += "\\" + n;
+        prevWord = false;
         continue;
       }
-      if (c === "[" && !inClass) { inClass = true; out += c; continue; }
-      if (c === "]" && inClass) { inClass = false; out += c; continue; }
-      if (c === "." && !inClass) { out += "[^\\n]"; continue; }
+      if (c === "[" && !inClass) { inClass = true; prevWord = false; out += c; continue; }
+      if (c === "]" && inClass) { inClass = false; prevWord = false; out += c; continue; }
+      if (c === "." && !inClass) { out += "[^\\n]"; prevWord = false; continue; }
       // Only under IGNORECASE. A case-sensitive Python pattern matches "i" and
       // nothing else, so widening it there would quietly match Turkish text
       // that CPython does not.
-      if ((c === "i" || c === "I") && ignoreCase) { out += inClass ? "iıİ" : "[iıİ]"; continue; }
+      if ((c === "i" || c === "I") && ignoreCase) { out += inClass ? "iıİ" : "[iıİ]"; prevWord = !inClass; continue; }
       out += c;
+      prevWord = !inClass && RE_ASCII_WORD.test(c);
     }
     return out;
   }
@@ -101,7 +123,14 @@
     return RE_SPACE_CHAR.test(ch);
   }
 
-  const api = { W_CLASS, S_CLASS, B_BOUNDARY, translatePyPattern, compilePy, pyStrip, pySplitlines,
+  const RE_UPPER_CHAR = /^\p{Uppercase}$/u;
+
+  /** Python str.isupper() for a single code point (cased and Unicode Uppercase). */
+  function pyIsUpper(ch) {
+    return RE_UPPER_CHAR.test(ch);
+  }
+
+  const api = { pyIsUpper, W_CLASS, S_CLASS, B_BOUNDARY, translatePyPattern, compilePy, pyStrip, pySplitlines,
     pyIsAlnum, pyIsSpace, RE_ALL_SPACE };
   root.PyRe = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

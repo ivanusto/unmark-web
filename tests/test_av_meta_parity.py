@@ -267,6 +267,20 @@ SAMPLES: dict[str, bytes] = {
     # and the scan has to keep looking past it.
     "mp3_truncated_fake_sync": (truncated_id3v2(id3v2_frame(b"TSSE", AI_TEXT))
                                 + b"\xff\xfb\xf0\x00" + MPEG_FRAME),
+    # ---- OGG / Opus and ADTS AAC (upstream 1d87938): sniffed, passed through
+    "ogg_page": b"OggS\x00\x02" + b"\x00" * 8 + b"\x01\x02\x03\x04" + b"\x01\x13" + b"OpusHead" + b"\x01" * 11,
+    "ogg_only_magic": b"OggS",
+    "ogg_short": b"Ogg",
+    "aac_adts_f1": b"\xff\xf1\x50\x80\x02\x1f\xfc" + b"\x21\x10\x04" * 4,
+    "aac_adts_f9": b"\xff\xf9\x50\x80\x02\x1f\xfc" + b"\x21\x10\x04" * 4,
+    "aac_adts_f0": b"\xff\xf0\x50\x80\x02\x1f\xfc" + b"\x21\x10\x04" * 4,
+    "aac_adts_f8": b"\xff\xf8\x50\x80\x02\x1f\xfc" + b"\x21\x10\x04" * 4,
+    "aac_two_bytes": b"\xff\xf1",
+    "ff_single_byte": b"\xff",
+    "ff_three_bytes": b"\xff\xf1\x50",  # still ADTS: only two bytes are sniffed
+    "mp3_sync_fb_still_mp3": b"\xff\xfb\x90\x00" + b"\x00" * 32,
+    # ID3v2 wins over the ADTS sniff, as in upstream's order.
+    "id3_then_adts_is_mp3": id3v2([(b"TIT2", b"\x00A song")]) + b"\xff\xf1\x50\x80\x02\x1f\xfc" + b"\x21\x10\x04" * 4,
     # ---- FLAC
     "flac_plain": FLAC_STREAM,
     "flac_geob_c2pa": id3v2([(b"GEOB", geob(b"application/c2pa"))]) + FLAC_STREAM,
@@ -278,6 +292,10 @@ SAMPLES: dict[str, bytes] = {
     # ---- not audio or video at all
     "not_av": b"\x89PNG\r\n\x1a\n" + bytes(64),
 }
+
+
+# Sniff as "unknown", which upstream refuses to clean.
+NOT_CLEANABLE = {"not_av", "ogg_short", "ff_single_byte"}
 
 
 def _js(mode: str, data: bytes, options: dict | None = None) -> dict:
@@ -307,6 +325,8 @@ def _py_clean(data: bytes, fmt: str, strip_all: bool) -> tuple[bytes, list[str],
         cleaned, actions = av_meta._strip_wav(data, strip_all_metadata=strip_all)
     elif fmt == "mp3":
         cleaned, actions = av_meta._strip_id3v2(data, strip_all_metadata=strip_all)
+    elif fmt in ("ogg", "aac"):
+        cleaned, actions = data, []
     else:
         cleaned, actions = av_meta._strip_flac(data, strip_all_metadata=strip_all)
     return cleaned, actions, False
@@ -328,7 +348,7 @@ def test_inspect_parity(name: str) -> None:
     assert (js["has_c2pa"], js["has_ai_metadata"], js["findings"]) == (has_c2pa, has_ai, findings), name
 
 
-@pytest.mark.parametrize("name", sorted(k for k in SAMPLES if k != "not_av"))
+@pytest.mark.parametrize("name", sorted(k for k in SAMPLES if k not in NOT_CLEANABLE))
 @pytest.mark.parametrize("strip_all", [True, False])
 def test_clean_parity(name: str, strip_all: bool) -> None:
     data = SAMPLES[name]
@@ -347,6 +367,21 @@ def test_clean_rejects_a_format_it_does_not_handle() -> None:
     assert "unsupported audio/video format" in js["error"]
 
 
+@pytest.mark.parametrize("name", ["ogg_short", "ff_single_byte"])
+def test_truncated_magic_is_unknown_like_upstream(name: str) -> None:
+    data = SAMPLES[name]
+    assert av_meta.detect_av_format(data) == "unknown"
+    assert _js("detect", data)["format"] == "unknown"
+    assert "unsupported audio/video format" in _js("clean", data)["error"]
+
+
+def test_ogg_and_aac_are_passed_through_untouched() -> None:
+    for name in ("ogg_page", "aac_adts_f1", "aac_adts_f9"):
+        js = _js("clean", SAMPLES[name])
+        assert base64.b64decode(js["data"]) == SAMPLES[name]
+        assert js["actions"] == [] and js["inspectionIncomplete"] is False
+
+
 def test_inspect_notes_only_when_the_format_is_unknown() -> None:
     assert _js("inspect", SAMPLES["not_av"])["notes"] == [
         "format not fully inspected; only MP4/MOV/M4A/WAV/MP3/FLAC are supported"]
@@ -362,7 +397,7 @@ def test_slice_driver_inspect_matches_buffer_driver(name: str) -> None:
     assert _js("detect-file", data) == _js("detect", data), name
 
 
-@pytest.mark.parametrize("name", sorted(k for k in SAMPLES if k != "not_av"))
+@pytest.mark.parametrize("name", sorted(k for k in SAMPLES if k not in NOT_CLEANABLE))
 @pytest.mark.parametrize("strip_all", [True, False])
 def test_slice_driver_clean_matches_buffer_driver(name: str, strip_all: bool) -> None:
     data = SAMPLES[name]

@@ -63,6 +63,33 @@ CASES = [
 ]
 
 
+# \b next to a literal ASCII word char is emitted as a single lookaround; every
+# neighbour that is not guaranteed to be such a char must keep the full form.
+_BOUNDARY_PATTERNS = [
+    "\\bdelve", "delve\\b", "\\bdelve(?:s|d)?\\b", "\\ba?", "a?\\b", "\\ba*b", "a*\\b", "\\ba{0,2}b",
+    "\\ba+", "a+\\b", "\\b(?:x|y)", "(?:x|y)\\b", "\\bx|y\\b", "x\\b|\\by",
+    "\\b\\d", "\\d\\b", "\\b[xy]", "[xy]\\b", "\\b_", "_\\b", "\\b9", "9\\b", "\\bi", "i\\b",
+    "\\bk", "s\\b", "x{2}\\b", "\\bx{2}", "\\bx{0}y", "\\b-", "-\\b", "\\b\\b", "x\\b\\bx",
+]
+_BOUNDARY_SUBJECTS = [
+    "", "x", "xx", "y", "a", "ab", " a ", "-a", "a-", "\u00e9a", "a\u00e9", "\u0131a", "a\u0131", "\u0130a", "a\u0130",
+    "1a", "a1", "_a", "a_", "\u4e2da", "a\u4e2d", "delve", "delves", "delved ", " delve ", "xdelve", "delvex",
+    "\u00e9delve", "delve\u00e9", "9", "19", "_", "__", "-", " - ", "a-b", "I", "i", "K", "\u212a", "S", "\u017f",
+    "\u0664a", "a\u0664", "xy", "x y", "xxy", "xxx", "\u00b2x", "x\u00b2",
+]
+_BOUNDARY_CASES = [(p, ic, s) for p in _BOUNDARY_PATTERNS for ic in (False, True) for s in _BOUNDARY_SUBJECTS]
+
+
+@pytest.mark.parametrize("pattern", _BOUNDARY_PATTERNS)
+def test_boundary_shortcuts_match_cpython(pattern: str) -> None:
+    cases = [c for c in _BOUNDARY_CASES if c[0] == pattern]
+    expected = []
+    for p, ic, subj in cases:
+        m = re.compile(p, re.IGNORECASE if ic else 0).search(subj)
+        expected.append(m.start() if m else None)
+    assert _js(cases) == expected
+
+
 def _js(cases: list[tuple[str, bool, str]]) -> list[int | None]:
     proc = subprocess.run([NODE, str(ROOT / "tests" / "pyre_cli.js")],
                           input=json.dumps({"cases": cases}), capture_output=True, text=True, check=True)
@@ -74,3 +101,38 @@ def test_compile_py_matches_cpython(pattern: str, ignore_case: bool, subject: st
     m = re.compile(pattern, re.IGNORECASE if ignore_case else 0).search(subject)
     expected = m.start() if m else None
     assert _js([(pattern, ignore_case, subject)])[0] == expected
+
+
+def test_py_is_upper_matches_cpython() -> None:
+    """pyIsUpper == chr(cp).isupper() for every code point.
+
+    Node's ICU and this CPython may ship different Unicode versions; code points
+    unassigned (Cn) in either one are excluded, and the raw mismatch count is
+    printed (run with -s) so a real divergence is not hidden by the exclusion.
+    """
+    import unicodedata
+    script = (
+        "const {pyIsUpper}=require(%s);const out=[];"
+        "for(let cp=0;cp<=0x10FFFF;cp++){if(cp>=0xD800&&cp<=0xDFFF)continue;"
+        "const ch=String.fromCodePoint(cp);"
+        "out.push((pyIsUpper(ch)?1:0)|(/\\p{Cn}/u.test(ch)?2:0));}"
+        "process.stdout.write(Buffer.from(out).toString('latin1'));"
+    ) % json.dumps(str(ROOT / "js" / "pyre.js"))
+    proc = subprocess.run([NODE, "-e", script], capture_output=True, check=True)
+    flags = proc.stdout
+    mismatches, excluded, i = 0, 0, 0
+    bad = []
+    for cp in range(0x110000):
+        if 0xD800 <= cp <= 0xDFFF:
+            continue
+        f = flags[i]
+        i += 1
+        ch = chr(cp)
+        if bool(f & 1) != ch.isupper():
+            mismatches += 1
+            if (f & 2) or unicodedata.category(ch) == "Cn":
+                excluded += 1
+            else:
+                bad.append(hex(cp))
+    print(f"pyIsUpper mismatches before exclusion: {mismatches}, excluded as unassigned: {excluded}")
+    assert not bad, bad[:20]

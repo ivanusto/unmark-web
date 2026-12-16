@@ -1,7 +1,10 @@
 /*
  * Detect and strip C2PA / AI-related metadata from audio and video containers:
  * MP4/MOV/M4A/M4V (ISOBMFF), WAV (RIFF), MP3 (ID3v2) and FLAC (C2PA's
- * standardized ID3v2 GEOB carrier).
+ * standardized ID3v2 GEOB carrier). OGG/Opus (OggS) and raw AAC (ADTS) are
+ * sniffed and routed like upstream, but neither is inspected or stripped here:
+ * the clean is the original bytes with no actions, so the page treats those
+ * three as server-only.
  *
  * JavaScript port of `service/scripts/av_meta.py` from
  * guillaumemeyer/watermarks-remover (MIT): same box/chunk/frame policy, same
@@ -53,12 +56,12 @@
   }
   const EMPTY = new Uint8Array(0);
 
-  const AV_EXTS = ["mp4", "mov", "m4a", "m4v", "wav", "mp3", "flac"];
+  const AV_EXTS = ["mp4", "mov", "m4a", "m4v", "wav", "mp3", "flac", "ogg", "opus", "aac"];
   const C2PA_STRONG = new Set(["c2pa", "contentcredentials", "jumb", "contentauth"]);
   const classifyC2pa = (hits) => hits.some((h) => C2PA_STRONG.has(h.toLowerCase()));
   const hints = (u8) => IM.containsAny(u8, IM.AI_META_HINTS);
 
-  /** Sniff MP4/MOV/M4A/M4V (ISOBMFF), WAV, MP3 or FLAC from magic bytes. */
+  /** Sniff MP4/MOV/M4A/M4V (ISOBMFF), WAV, MP3, FLAC, AAC (ADTS) or OGG from magic bytes. */
   function detectAvFormat(u8) {
     if (u8.length >= 12 && latin1(u8.subarray(4, 8)) === "ftyp") return "mp4";
     if (u8.length >= 12 && latin1(u8.subarray(0, 4)) === "RIFF" && latin1(u8.subarray(8, 12)) === "WAVE") return "wav";
@@ -68,7 +71,10 @@
       if (parsed !== null && latin1(u8.subarray(parsed.total, parsed.total + 4)) === "fLaC") return "flac";
       return "mp3";
     }
+    // ADTS sync words come before the generic MPEG sync check, as upstream orders them.
+    if (u8.length >= 2 && u8[0] === 0xff && (u8[1] === 0xf0 || u8[1] === 0xf1 || u8[1] === 0xf8 || u8[1] === 0xf9)) return "aac";
     if (u8.length >= 2 && u8[0] === 0xff && (u8[1] & 0xe0) === 0xe0) return "mp3"; // MPEG sync, no ID3v2
+    if (u8.length >= 4 && latin1(u8.subarray(0, 4)) === "OggS") return "ogg";
     return "unknown";
   }
 
@@ -528,6 +534,10 @@
         : concat([region.replacement, u8.subarray(region.total)]);
       return { format: fmt, data, actions: region.actions, inspectionIncomplete: false };
     }
+    // OGG/Opus and ADTS AAC: upstream returns the bytes untouched with no actions.
+    if (fmt === "ogg" || fmt === "aac") {
+      return { format: fmt, data: u8, actions: [], inspectionIncomplete: false };
+    }
     throw new Error(`unsupported audio/video format for cleaning: ${fmt}`);
   }
 
@@ -843,6 +853,7 @@
     else if (fmt === "wav") r = await cleanWavFile(file, { stripAllMetadata });
     else if (fmt === "mp3") r = await cleanMp3File(file, { stripAllMetadata });
     else if (fmt === "flac") r = await cleanTagFile(file, stripFlacRegion, { stripAllMetadata });
+    else if (fmt === "ogg" || fmt === "aac") r = { parts: [file], actions: [], inspectionIncomplete: false };
     else throw new Error(`unsupported audio/video format for cleaning: ${fmt}`);
     return {
       format: fmt,

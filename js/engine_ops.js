@@ -44,13 +44,18 @@
       let before;
       let actions;
       let text;
+      let bom = false;
       if (kind === "svg") {
         before = ContainerMeta.inspectSvg(u8);
         const r = ContainerMeta.cleanSvg(u8);
         actions = r.actions;
-        text = ContainerMeta.decodeUtf8(r.data, "surrogateescape");
+        // cleanSvg keeps a leading BOM, but our extra Layer A pass would strip
+        // it as U+FEFF, so split it off here and put it back after.
+        ({ text, bom } = ContainerMeta.decodeUtf8Bom(r.data));
       } else {
-        text = ContainerMeta.decodeUtf8(u8, "surrogateescape");
+        // A leading EF BB BF is an encoding signature (upstream 30ad179): kept,
+        // never reported or stripped. A later U+FEFF is still a carrier.
+        ({ text, bom } = ContainerMeta.decodeUtf8Bom(u8));
         before = kind === "html" ? ContainerMeta.inspectHtml(text) : ContainerMeta.inspectMarkdown(text);
         const r = kind === "html" ? ContainerMeta.cleanHtml(text) : ContainerMeta.cleanMarkdown(text);
         actions = r.actions;
@@ -59,13 +64,16 @@
       const { cleaned, stats } = LayerA.clean(text, layerAOptions);
       return {
         before: { hasC2pa: before.hasC2pa, hasAi: before.hasAi, findings: before.findings },
-        actions, stats, buffer: bufferOf(ContainerMeta.encodeUtf8(cleaned)),
+        actions, stats, buffer: bufferOf(ContainerMeta.encodeUtf8Bom(cleaned, bom)),
       };
     },
 
+    /* Bytes in, bytes out: surrogateescape keeps invalid UTF-8 as it was and a
+     * leading BOM is preserved, like upstream clean_file.py's text path. */
     async cleanTextFile({ file, layerAOptions }) {
-      const { cleaned, stats } = LayerA.clean(await file.text(), layerAOptions);
-      return { cleaned, stats };
+      const { text, bom } = ContainerMeta.decodeUtf8Bom(await bytesOf(file));
+      const { cleaned, stats } = LayerA.clean(text, layerAOptions);
+      return { stats, buffer: bufferOf(ContainerMeta.encodeUtf8Bom(cleaned, bom)) };
     },
 
     async inspectAvFile({ file }) {

@@ -87,11 +87,18 @@
   const PyRe = (typeof module !== "undefined" && module.exports)
     ? require("./pyre.js")
     : root.PyRe;
-  const { compilePy, pyStrip, pySplitlines, translatePyPattern, RE_ALL_SPACE } = PyRe;
+  const { compilePy, pyStrip, pySplitlines, translatePyPattern, pyIsUpper, RE_ALL_SPACE } = PyRe;
 
   const RE_WORDS = compilePy("\\b[\\w'-]+\\b", false);
-  // re.split(r"(?<=[.!?])\s+|\n+", ...)
+  // RE_SENTENCE_SPLIT: candidate split points. extractSentences() decides per
+  // match whether the gap really ends a sentence (upstream 7bea111).
   const RE_CHUNK_SPLIT = compilePy("(?<=[.!?])\\s+|\\n+", false);
+
+  /** Python `_starts_sentence(ch)`; `ch` is "" at end of text, which `in "\"'(["` accepts. */
+  function startsSentence(ch) {
+    if (ch === "") return true;
+    return pyIsUpper(ch) || (ch >= "0" && ch <= "9") || "\"'([".includes(ch);
+  }
 
   const MARKERS = AI_PHRASE_PATTERNS.map(([pattern, label, weight]) => ({
     pattern, label, weight, regex: compilePy(pattern, true),
@@ -173,7 +180,39 @@
     }
     const rawText = cleanLines.join("\n");
     if (RE_ALL_SPACE.test(rawText)) return [];
-    const chunks = rawText.split(RE_CHUNK_SPLIT);
+    const chunks = [];
+    let last = 0;
+    RE_CHUNK_SPLIT.lastIndex = 0;
+    let m;
+    while ((m = RE_CHUNK_SPLIT.exec(rawText)) !== null) {
+      const start = m.index;
+      const end = start + m[0].length;
+      let split = m[0].indexOf("\n") !== -1;
+      if (!split) {
+        // One full code point after the gap (Python slices code points).
+        let nxt = "";
+        if (end < rawText.length) {
+          const cp = rawText.codePointAt(end);
+          nxt = String.fromCodePoint(cp);
+        }
+        if (startsSentence(nxt)) {
+          // Previous four code points, lowercased.
+          let b = start;
+          for (let n = 0; n < 4 && b > 0; n++) {
+            b--;
+            if (b > 0 && (rawText.charCodeAt(b) & 0xfc00) === 0xdc00 &&
+                (rawText.charCodeAt(b - 1) & 0xfc00) === 0xd800) b--;
+          }
+          const prev = rawText.slice(b, start).toLowerCase();
+          split = !(prev.endsWith("e.g.") || prev.endsWith("i.e."));
+        }
+      }
+      if (split) {
+        chunks.push(rawText.slice(last, start));
+        last = end;
+      }
+    }
+    chunks.push(rawText.slice(last));
     const sentences = [];
     for (const c of chunks) {
       const s = pyStrip(c);
@@ -192,7 +231,13 @@
   /** Returns [mean_len, std_dev, cv|null]. */
   function computeBurstiness(sentences) {
     if (!sentences.length) return [0.0, 0.0, null];
-    const lengths = sentences.map((s) => extractWords(s).length).filter((L) => L > 0);
+    const lengths = [];
+    for (const s of sentences) {
+      let L = 0;
+      RE_WORDS.lastIndex = 0;
+      while (RE_WORDS.exec(s) !== null) L++;
+      if (L > 0) lengths.push(L);
+    }
     if (lengths.length < 2) {
       const meanLen = lengths.length ? lengths[0] : 0.0;
       return [meanLen, 0.0, null];
