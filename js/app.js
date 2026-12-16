@@ -14,9 +14,14 @@
     heic: "image/heic", bmp: "image/bmp", gif: "image/gif", tiff: "image/tiff",
   };
   /* Its own copy, because routing a dropped file by extension happens before
-   * any engine is loaded. tests/test_av_exts_consistency.py fails if this and
-   * AvMeta.AV_EXTS ever say different things. */
+   * any engine is loaded. tests/test_av_exts_consistency.py fails if these two
+   * sets and AvMeta.AV_EXTS ever say different things. AV_EXT is what the
+   * browser actually inspects and cleans. OGG/Opus/AAC are in the engine's list
+   * only to mirror upstream's routing: its clean for them is the untouched
+   * original, so the page sends them to the server instead of offering a
+   * "cleaned" download that changed nothing. */
   const AV_EXT = new Set(["mp4", "mov", "m4a", "m4v", "wav", "mp3", "flac"]);
+  const AV_SERVER_ONLY_EXT = new Set(["ogg", "opus", "aac"]);
   // Same idea as IMAGE_MIME: keyed by the format the sniffer reported. MOV, M4A
   // and M4V all detect as "mp4" (they are the same container), so the original
   // extension picks the type back apart for the download.
@@ -31,7 +36,7 @@
    * else, with a note saying the metadata inside needed a server. */
   const CONTAINER_KIND = { svg: "svg", html: "html", htm: "html", md: "markdown", markdown: "markdown" };
   const CONTAINER_MIME = { svg: "image/svg+xml", html: "text/html;charset=utf-8", markdown: "text/markdown;charset=utf-8" };
-  const SERVER_ONLY_EXT = new Set(["pdf", "docx", "odt", "epub"]);
+  const SERVER_ONLY_EXT = new Set(["pdf", "docx", "odt", "epub", ...AV_SERVER_ONLY_EXT]);
 
   const fmtBytes = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(2)} MB`;
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -772,12 +777,12 @@
       };
     }
     if (PLAIN_TEXT_EXT.has(ext)) {
-      const { cleaned, stats } = await Engine.call("cleanTextFile", { file, layerAOptions: textOptions() });
+      const { buffer, stats } = await Engine.call("cleanTextFile", { file, layerAOptions: textOptions() });
       const findings = [];
       for (const [label, n] of Object.entries(stats.removed)) findings.push(t("removedTag", { n, label }));
       for (const [label, n] of Object.entries(stats.replaced)) findings.push(label === "NFKC_normalize" ? t("nfkcTag", { n }) : t("replacedTag", { n, label }));
       if (!findings.length) findings.push(t("cleanText"));
-      return { blob: new Blob([cleaned], { type: file.type || "text/plain;charset=utf-8" }), findings, suspicious: stats.removed_count > 0 };
+      return { blob: new Blob([buffer], { type: file.type || "text/plain;charset=utf-8" }), findings, suspicious: stats.removed_count > 0 };
     }
     if (SERVER_ONLY_EXT.has(ext)) throw new Error(t("errNeedServer"));
     throw new Error(t("errUnsupported"));

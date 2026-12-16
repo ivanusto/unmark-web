@@ -182,6 +182,20 @@ CASES = {
     # Tier boundaries: classify_density switches at 0.40 and at the threshold.
     "tier_boundary_low": " ".join(f"w{i}" for i in range(120)) + ". Moreover, done.",
     "tier_boundary_high": (MARKER_DENSE + " ") * 2 + LLM_PROSE,
+    # ---- upstream 7bea111: a punctuation gap splits only before a sentence start
+    "split_us_abbrev": "The U.S. is large. version 2.0 is out. " + HUMAN_PROSE,
+    "split_eg_ie": "Many cities, e.g. London are big. Others, i.e. Paris are too. E.G. Paris counts. I.E. Rome too. " + HUMAN_PROSE,
+    "split_eg_lower_next": "Bring tools, e.g. hammers. Then leave. " + HUMAN_PROSE,
+    "split_accented_upper": "Fin. \u00c9cole ouverte. \u041f\u0440\u0438\u0432\u0435\u0442 \u043c\u0438\u0440. \u03a9mega here. " + HUMAN_PROSE,
+    "split_astral_upper": "Done. \U0001d400 sentence starts here. \U0001d41a lower astral. " + HUMAN_PROSE,
+    "split_titlecase_circled": "Done. \u01c5 titlecase here. \u24b6 circled upper. \u2160 roman numeral. \u24d0 circled lower. " + HUMAN_PROSE,
+    "split_quote_bracket_digit": 'Done. "Quoted." \'Single.\' (Paren.) [Brack.] 9 lives. 3.5 more. lower. ' + HUMAN_PROSE,
+    "split_trailing_gap": HUMAN_PROSE + " Last sentence. ",
+    "split_trailing_gap_nl": HUMAN_PROSE + " Ends here.\n",
+    "split_crlf": "First line here. second lower.\r\nThird Line. Fourth.\r\n\r\nFifth one. " + HUMAN_PROSE,
+    "split_mixed_gaps": "a.  B c.\td E! f g?\u00a0H i.\u3000J k. " + HUMAN_PROSE,
+    "split_long_lowercase_gaps": ("lower sentence here. another lower one. " * 20) + "End. Start again. " + LLM_PROSE,
+    "split_astral_before_gap": "\U0001f600 emoji end. Next one. \U00020000. Z. " + HUMAN_PROSE,
 }
 
 

@@ -359,34 +359,55 @@
     );
     const removed = new Map();
     const replaced = new Map();
-    const out = [];
+    let result = "";
     let prevKept = null;
     const bump = (m, k) => m.set(k, (m.get(k) || 0) + 1);
     const cps = toCps(text);
     const validFlagTags = validFlagTagIndices(cps);
     const validBidiEmbeddings = validBidiEmbeddingIndices(cps);
-    for (let i = 0; i < cps.length; i++) {
+    // One options object for the whole pass; decide() only reads it.
+    const dopts = {
+      validFlagTag: false,
+      validBidiEmbedding: false,
+      normalizeSpaces: o.normalizeSpaces,
+      treatConfusables: o.aggressiveHomoglyphs,
+      stripEmojiGlue: o.stripEmojiGlue,
+      stripBidi: o.stripBidi,
+    };
+    // "keep" always echoes the input char, so unchanged stretches are copied
+    // from the source string in one slice (runStart..u in UTF-16 units).
+    let runStart = 0;
+    let u = 0;
+    const n = cps.length;
+    for (let i = 0; i < n; i++) {
       const cp = cps[i];
-      const [action, outChar] = decide(cp, prevKept, i > 0 ? cps[i - 1] : null, i + 1 < cps.length ? cps[i + 1] : null, {
-        validFlagTag: validFlagTags.has(i),
-        validBidiEmbedding: validBidiEmbeddings.has(i),
-        normalizeSpaces: o.normalizeSpaces,
-        treatConfusables: o.aggressiveHomoglyphs,
-        stripEmojiGlue: o.stripEmojiGlue,
-        stripBidi: o.stripBidi,
-      });
+      /* ASCII is never stripped, replaced or glue, whatever its neighbours or
+       * the options (tests/test_layer_a_parity.py pins that), so it skips
+       * decide() and simply extends the current run. */
+      if (cp < 0x80) { prevKept = cp; u += 1; continue; }
+      const w = cp > 0xffff ? 2 : 1;
+      dopts.validFlagTag = validFlagTags.has(i);
+      dopts.validBidiEmbedding = validBidiEmbeddings.has(i);
+      const d = decide(cp, prevKept, i > 0 ? cps[i - 1] : null, i + 1 < n ? cps[i + 1] : null, dopts);
+      const action = d[0];
       if (action === "keep") {
-        out.push(outChar);
         if (!isGlue(cp)) prevKept = cp;
-      } else if (action === "replace") {
-        out.push(outChar);
-        bump(replaced, charLabel(cp));
-        prevKept = outChar.codePointAt(0);
       } else {
-        bump(removed, charLabel(cp));
+        if (u > runStart) result += text.slice(runStart, u);
+        runStart = u + w;
+        if (action === "replace") {
+          const outChar = d[1];
+          result += outChar;
+          bump(replaced, charLabel(cp));
+          prevKept = outChar.codePointAt(0);
+        } else {
+          bump(removed, charLabel(cp));
+        }
       }
+      u += w;
     }
-    let result = out.join("");
+    if (runStart === 0) result = text;
+    else if (u > runStart) result += text.slice(runStart, u);
     let nfkcChanged = false;
     if (o.nfkc) {
       const before = result;
@@ -428,16 +449,20 @@
     const cps = toCps(text);
     const validFlagTags = validFlagTagIndices(cps);
     const validBidiEmbeddings = validBidiEmbeddingIndices(cps);
+    const dopts = {
+      validFlagTag: false,
+      validBidiEmbedding: false,
+      normalizeSpaces: true,
+      treatConfusables: o.aggressive,
+      stripEmojiGlue: o.stripEmojiGlue,
+      stripBidi: true,
+    };
     for (let i = 0; i < cps.length; i++) {
       const cp = cps[i];
-      const [action, outChar, kind] = decide(cp, prevKept, i > 0 ? cps[i - 1] : null, i + 1 < cps.length ? cps[i + 1] : null, {
-        validFlagTag: validFlagTags.has(i),
-        validBidiEmbedding: validBidiEmbeddings.has(i),
-        normalizeSpaces: true,
-        treatConfusables: o.aggressive,
-        stripEmojiGlue: o.stripEmojiGlue,
-        stripBidi: true,
-      });
+      if (cp < 0x80) { prevKept = cp; continue; }  // see clean(): ASCII is never a hit
+      dopts.validFlagTag = validFlagTags.has(i);
+      dopts.validBidiEmbedding = validBidiEmbeddings.has(i);
+      const [action, outChar, kind] = decide(cp, prevKept, i > 0 ? cps[i - 1] : null, i + 1 < cps.length ? cps[i + 1] : null, dopts);
       if (kind === null) {
         if (!isGlue(cp)) prevKept = cp;
         continue;

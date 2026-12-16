@@ -1068,11 +1068,149 @@
   const JSONLD_AI_RE = compilePy("DigitalSourceType|trainedAlgorithmicMedia|SoftwareAgent", true);
   const JSONLD_C2PA_RE = compilePy("c2pa|contentcredential", true);
   const HTML_C2PA_META_RE = compilePy("c2pa|content.?credential", true);
-  /* Two spellings on purpose, matching upstream: inspect anchors on a word
-   * boundary and reports the attribute alone, clean anchors on the preceding
-   * whitespace so removing the attribute does not leave a double space. */
-  const DATA_AI_FIND_RE = compilePy("\\bdata-ai(?:[-_][\\w-]*)?\\s*=\\s*[\"'][^\"']*[\"']", true);
-  const DATA_AI_DROP_RE = compilePy("\\sdata-ai(?:[-_][\\w-]*)?\\s*=\\s*[\"'][^\"']*[\"']", true);
+  /* data-ai* attributes, scoped to real start tags (upstream 6f8be67). The
+   * name is anchored here with re.fullmatch semantics; IGNORECASE goes through
+   * compilePy so "i" also matches the dotted/dotless I the way CPython does. */
+  const DATA_AI_ATTR_NAME_RE = compilePy("^data-ai(?:[-_][\\w-]*)?$", true);
+  const RE_LETTER = /^\p{L}$/u;
+  /* Every data-ai* name contains "data-a" plus an IGNORECASE "i", which CPython
+   * also matches with U+0130 and U+0131 (and nothing else folds onto d, a or t).
+   * A start tag that holds no such substring cannot yield a span, so the
+   * scanners below parse only the tags a hit falls inside. The tag walk itself
+   * still covers the whole document, because where one tag ends decides where
+   * the next one starts. */
+  const DATA_AI_HINT_RE = /data-a[i\u0130\u0131]/giu;
+  const asciiTable = (s) => { const t = new Uint8Array(128); for (const c of s) t[c.charCodeAt(0)] = 1; return t; };
+  const IS_SPACE = asciiTable(HTML_SPACE);
+  const ENDS_TAG_NAME = asciiTable(HTML_SPACE + "/>");
+  const ENDS_ATTR_NAME = asciiTable("=" + HTML_SPACE + "/>");
+  const ENDS_UNQUOTED = asciiTable(HTML_SPACE + ">");
+  const inSet = (set, code) => code < 128 && set[code] === 1;
+
+  /** _find_start_tag_end(text, start): end index (exclusive) or -1. Linear. */
+  function findStartTagEnd(text, start) {
+    let i = start + 1;
+    const n = text.length;
+    while (i < n) {
+      const c = text[i];
+      if (c === ">") return i + 1;
+      if (c === "\"" || c === "'") {
+        let j = i - 1;
+        while (j > start && inSet(IS_SPACE, text.charCodeAt(j))) j -= 1;
+        if (text[j] !== "=") { i += 1; continue; }  // literal quote in an unquoted value
+        i += 1;
+        while (i < n && text[i] !== c) i += 1;
+        if (i >= n) return -1;  // the quoted value never closes
+        i += 1;
+      } else {
+        i += 1;
+      }
+    }
+    return -1;
+  }
+
+  /** _iter_start_tags(text): [start, end] pairs for '<' + letter ... '>'. */
+  function iterStartTags(text) {
+    const out = [];
+    const n = text.length;
+    let i = 0;
+    while (i < n) {
+      const lt = text.indexOf("<", i);
+      if (lt < 0 || lt + 1 >= n) return out;
+      const c = text.charCodeAt(lt + 1) | 32;
+      const letter = text.charCodeAt(lt + 1) < 0x80
+        ? c >= 0x61 && c <= 0x7a
+        : RE_LETTER.test(String.fromCodePoint(text.codePointAt(lt + 1)));
+      if (!letter) { i = lt + 1; continue; }
+      const end = findStartTagEnd(text, lt);
+      if (end < 0) return out;
+      out.push([lt, end]);
+      i = end;
+    }
+    return out;
+  }
+
+  /** _data_ai_attr_spans(tag): [start, end] of data-ai* attribute units. */
+  function dataAiAttrSpans(tag) {
+    const spans = [];
+    let i = 1;
+    const n = tag.length;
+    while (i < n && !inSet(ENDS_TAG_NAME, tag.charCodeAt(i))) i += 1;  // tag name
+    while (i < n) {
+      const unitStart = i;
+      while (i < n && inSet(IS_SPACE, tag.charCodeAt(i))) i += 1;
+      if (i >= n || tag[i] === ">") break;
+      const nameStart = i;
+      while (i < n && !inSet(ENDS_ATTR_NAME, tag.charCodeAt(i))) i += 1;
+      const name = tag.slice(nameStart, i);
+      while (i < n && inSet(IS_SPACE, tag.charCodeAt(i))) i += 1;
+      let quoted = false;
+      let closed = false;
+      if (i < n && tag[i] === "=") {
+        i += 1;
+        while (i < n && inSet(IS_SPACE, tag.charCodeAt(i))) i += 1;
+        if (i < n && (tag[i] === "\"" || tag[i] === "'")) {
+          const quote = tag[i];
+          quoted = true;
+          i += 1;
+          while (i < n && tag[i] !== quote) i += 1;
+          closed = i < n;
+          i += 1;
+        } else {
+          while (i < n && !inSet(ENDS_UNQUOTED, tag.charCodeAt(i))) i += 1;
+        }
+      }
+      if (i === unitStart) { i += 1; continue; }  // stray char, e.g. the '/' of "/>"
+      if (quoted && closed && search(DATA_AI_ATTR_NAME_RE, name)) spans.push([unitStart, i]);
+    }
+    return spans;
+  }
+
+  /**
+   * [tagStart, tagEnd, tag, spans] for every start tag that holds a data-ai*
+   * attribute: the same tags, in the same order, as walking _iter_start_tags
+   * and calling _data_ai_attr_spans on each, minus the ones with no span.
+   */
+  function dataAiTags(text) {
+    const out = [];
+    DATA_AI_HINT_RE.lastIndex = 0;
+    let hint = DATA_AI_HINT_RE.exec(text);
+    if (!hint) return out;
+    for (const [tagStart, tagEnd] of iterStartTags(text)) {
+      if (hint.index >= tagEnd) continue;
+      if (hint.index < tagStart) {
+        DATA_AI_HINT_RE.lastIndex = tagStart;
+        hint = DATA_AI_HINT_RE.exec(text);
+        if (!hint) break;
+        if (hint.index >= tagEnd) continue;
+      }
+      const tag = text.slice(tagStart, tagEnd);
+      const spans = dataAiAttrSpans(tag);
+      if (spans.length) out.push([tagStart, tagEnd, tag, spans]);
+    }
+    return out;
+  }
+
+  /** _drop_data_ai_attrs_from_start_tags(text) -> [text, count] */
+  function dropDataAiAttrs(text) {
+    const parts = [];
+    let total = 0;
+    let last = 0;
+    for (const [tagStart, tagEnd, tag, spans] of dataAiTags(text)) {
+      parts.push(text.slice(last, tagStart));
+      last = tagEnd;
+      let tagLast = 0;
+      for (const [s, e] of spans) {
+        parts.push(tag.slice(tagLast, s));
+        tagLast = e;
+      }
+      parts.push(tag.slice(tagLast));
+      total += spans.length;
+    }
+    if (!total) return [text, 0];
+    parts.push(text.slice(last));
+    return [parts.join(""), total];
+  }
 
   /** inspect_html(text) -> {hasC2pa, hasAi, findings, details} */
   function inspectHtml(text) {
@@ -1100,10 +1238,11 @@
       findings.push(`comment: ${head(block, 120)}`);
       if (search(HTML_C2PA_META_RE, block)) hasC2pa = true;
     }
-    DATA_AI_FIND_RE.lastIndex = 0;
-    for (const m of text.matchAll(DATA_AI_FIND_RE)) {
-      hasAi = true;
-      findings.push(`attr: ${head(m[0], 80)}`);
+    for (const [, , tag, spans] of dataAiTags(text)) {
+      for (const [as, ae] of spans) {
+        hasAi = true;
+        findings.push(`attr: ${head(PyRe.pyStrip(tag.slice(as, ae)), 80)}`);
+      }
     }
     const uri = inspectEmbeddedDataUris(text);
     if (uri.hasC2pa) hasC2pa = true;
@@ -1145,9 +1284,7 @@
     out = comments.text;
     if (comments.count) actions.push(`drop AI provenance comment x${comments.count}`);
 
-    let attrCount = 0;
-    DATA_AI_DROP_RE.lastIndex = 0;
-    const out2 = out.replace(DATA_AI_DROP_RE, () => { attrCount += 1; return ""; });
+    const [out2, attrCount] = dropDataAiAttrs(out);
     if (attrCount) { actions.push(`drop data-ai* attributes x${attrCount}`); out = out2; }
 
     const uri = cleanEmbeddedDataUris(out);
@@ -1272,8 +1409,7 @@
     return { hasC2pa: c2pa, hasAi, findings, details: { has_frontmatter: hasFm, keys } };
   }
 
-  const stripNewlines = (s) => s.replace(/^\n+/, "").replace(/\n+$/, "");
-  const lstripNewlines = (s) => s.replace(/^\n+/, "");
+  const stripCrlf = (s) => s.replace(/^[\r\n]+/, "").replace(/[\r\n]+$/, "");
 
   /** clean_markdown(text) -> {text, actions} */
   function cleanMarkdown(text) {
@@ -1283,8 +1419,10 @@
     if (m) {
       const block = m[1];
       const body = text.slice(m[0].length);
+      const newline = block.includes("\r\n") ? "\r\n" : "\n";
       const kept = [];
       let dropping = false;  // inside the nested block of a dropped top-level key
+      let droppedAny = false;
       const blockLines = PyRe.pySplitlines(block);
       const rows = parseSimpleYamlKeys(block);
       const rowAt = new Map(rows.map(([, , i], n) => [i, n]));
@@ -1308,22 +1446,29 @@
         } else if (AI_FRONTMATTER_KEYS.has(key.toLowerCase()) || search(AI_META_NAME_RE, key)) {
           actions.push(`drop frontmatter key: ${key}`);
           dropping = true;
+          droppedAny = true;
           continue;
         }
         if (namedValueIsAi(key, val)) {
           actions.push(`drop frontmatter key (value hit): ${key}`);
           dropping = true;
+          droppedAny = true;
           continue;
         }
         dropping = false;
         kept.push(line);
       }
-      const newBlock = stripNewlines(kept.join("\n"));
-      if (newBlock) {
-        out = `---\n${newBlock}\n---\n${body}`;
+      if (!droppedAny) {
+        // Nothing removed: keep the original bytes, CRLF included.
+        out = text;
       } else {
-        out = lstripNewlines(body);
-        actions.push("removed empty frontmatter block");
+        const newBlock = stripCrlf(kept.join(newline));
+        if (newBlock) {
+          out = `---${newline}${newBlock}${newline}---${newline}${body}`;
+        } else {
+          out = body;
+          actions.push("removed empty frontmatter block");
+        }
       }
     } else {
       out = text;
@@ -1338,7 +1483,26 @@
     return { text: out, actions };
   }
 
+  /** decode_utf8_bom(data) -> {text, bom}: a leading EF BB BF is a signature, not a carrier. */
+  function decodeUtf8Bom(u8) {
+    if (u8.length >= 3 && u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF) {
+      return { text: decodeUtf8(u8.subarray(3), "surrogateescape"), bom: true };
+    }
+    return { text: decodeUtf8(u8, "surrogateescape"), bom: false };
+  }
+
+  /** encode_utf8_bom(text, bom) -> Uint8Array */
+  function encodeUtf8Bom(text, bom) {
+    const raw = encodeUtf8(text);
+    if (!bom) return raw;
+    const out = new Uint8Array(raw.length + 3);
+    out.set([0xEF, 0xBB, 0xBF], 0);
+    out.set(raw, 3);
+    return out;
+  }
+
   const api = {
+    decodeUtf8Bom, encodeUtf8Bom,
     decodeUtf8, encodeUtf8, b64decode, b64encode, unquoteToBytes, quoteFromBytes,
     namedValueIsAi, blobHits,
     iterDataUris, inspectEmbeddedDataUris, cleanEmbeddedDataUris,

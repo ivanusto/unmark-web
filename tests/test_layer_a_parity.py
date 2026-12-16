@@ -59,6 +59,14 @@ CASES = [
     # same selector adrift after a plain letter is still stripped.
     "singletons \u203c\ufe0f \u2049\ufe0f \u2139\ufe0f \u2934\ufe0f \u2935\ufe0f, "
     "zwj \u2139\ufe0f\u200d\U0001F4A1, stray a\ufe0f here",
+    # js/layer_a.js lets ASCII skip decide(): it is never stripped, replaced or
+    # glue. Every ASCII code point, alone and wedged between carriers, joiners,
+    # selectors, tag characters and bidi controls, so a rule that ever starts
+    # treating one of them differently upstream shows up here.
+    "".join(chr(c) for c in range(128)),
+    "".join("\u200d" + chr(c) + "\ufe0f" for c in range(128)),
+    "".join("\U0001F468\u200d" + chr(c) + "\u200d\U0001F469" for c in range(32, 127)),
+    "".join("\U000E0067" + chr(c) + "\u202a" + chr(c) + "\u202c\u0645\u200c" for c in range(32, 127)),
 ]
 
 OPTION_SETS = [
