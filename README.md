@@ -248,6 +248,13 @@ No build step, no dependencies at runtime. CSP: `default-src 'self'; connect-src
 
 Full notes on each [release](https://github.com/ivanusto/unmark-web/releases).
 
+### [v0.13.1](https://github.com/ivanusto/unmark-web/releases/tag/v0.13.1)
+
+- **Character classes match `İ` and `ı` the way CPython does under IGNORECASE.** CPython treats `i`, `I`, `İ` (U+0130) and `ı` (U+0131) as one class when matching case-insensitively, in literals and in character classes alike, so `[a-z]` with `re.I` also matches `İ` and `ı`, and `[^a-z]` does not. `js/pyre.js` only widened a bare `i`, so a class or a range that reached `i` missed both, because JS `/iu` folds neither. It now adds the family to any class that reaches it, ranges and `\xHH`/`\uHHHH` endpoints included, and widens `ı`, `İ` and their escapes outside classes too. No shipping pattern used such a class, so cleaning and scoring results do not change. A new test compares 44 patterns with CPython over every code point that has case behaviour.
+- A `]` first in a class and a literal `-` are now escaped in the generated JS, as Python reads them.
+- One divergence remains and is pinned by a test: U+0345 COMBINING GREEK YPOGEGRAMMENI. CPython's `\w` never matches it, but under `/iu` it folds to `ι` and JS cannot tell the two apart without regexp modifiers, which not every target engine has yet.
+- 2155 tests.
+
 ### [v0.13.0](https://github.com/ivanusto/unmark-web/releases/tag/v0.13.0)
 
 - **A UTF-8 byte order mark at the start of a file is kept.** [#456](https://github.com/guillaumemeyer/watermarks-remover/pull/456) treats a leading `EF BB BF` as an encoding signature (Windows PowerShell 5.1 and Excel CSV need it), not as a Layer A `U+FEFF` carrier. The page now splits it off before cleaning and writes it back afterwards for Markdown, HTML, SVG and plain text; a `U+FEFF` anywhere else is still removed. Plain text is also decoded the way upstream decodes it, so bytes that are not valid UTF-8 come back as they were instead of turning into `U+FFFD`.

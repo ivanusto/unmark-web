@@ -55,25 +55,105 @@
     return parts;
   }
 
+  /* Under IGNORECASE CPython treats i, I, U+0130 (İ) and U+0131 (ı) as one
+   * class: it lowercases both sides with the simple mapping (İ -> i) and adds
+   * the i/ı pair from its own equivalence table. JS /iu uses Unicode simple
+   * case folding, where İ and ı fold to nothing, so it only pairs i with I.
+   * Every other CPython equivalence (ſ/s, K/k, µ/μ, ς/σ, the iota forms...)
+   * is a simple folding too, so this is the only set JS has to be told about.
+   * tests/test_pyre_semantics.py checks single-character classes and literals
+   * against CPython over every code point. */
+  const I_FAMILY = "iI\u0130\u0131";
+  const isIFamily = (cp) => cp === 0x49 || cp === 0x69 || cp === 0x130 || cp === 0x131;
+  const coversIFamily = (lo, hi) => [0x49, 0x69, 0x130, 0x131].some((cp) => cp >= lo && cp <= hi);
+  const SIMPLE_ESCAPES = { n: 0x0a, t: 0x09, r: 0x0d, f: 0x0c, v: 0x0b, a: 0x07, "0": 0x00 };
+
+  /**
+   * The code point an escape stands for, and how many source characters after
+   * the backslash it spans; value null for class escapes (\w, \s, \d...),
+   * which are never range endpoints.
+   */
+  function escapeValue(src, k) {
+    const n = src[k];
+    if (n === "x" && /^[0-9a-fA-F]{2}$/.test(src.slice(k + 1, k + 3))) return [parseInt(src.slice(k + 1, k + 3), 16), 3];
+    if (n === "u" && /^[0-9a-fA-F]{4}$/.test(src.slice(k + 1, k + 5))) return [parseInt(src.slice(k + 1, k + 5), 16), 5];
+    if (n in SIMPLE_ESCAPES) return [SIMPLE_ESCAPES[n], 1];
+    if (/[A-Za-z0-9]/.test(n)) return [null, 1];
+    return [n.codePointAt(0), n.length];
+  }
+
   /**
    * Translate an upstream Python-`re` pattern (the subset used by this module)
    * into an equivalent JS source string: `\b`, `\s`, `\w` get Python semantics,
-   * and under IGNORECASE a literal `i` also matches `ı`/`İ`, like CPython's
-   * case folding does.
+   * and under IGNORECASE the i/I/İ/ı family matches as CPython does, in
+   * literals and in character classes, ranges included.
    */
   function translatePyPattern(src, ignoreCase) {
     let out = "";
     let inClass = false;
+    // Character-class state: whether the class reaches the i family, the last
+    // single atom (a possible range start), a pending range start after "-",
+    // and whether the next item is the first one (where "]" is a literal).
+    let classCovers = false;
+    let lastAtom = null;
+    let rangeFrom = null;
+    let classFirst = false;
+    const classAtom = (cp) => {
+      if (rangeFrom !== null) {
+        if (coversIFamily(rangeFrom, cp)) classCovers = true;
+        rangeFrom = null;
+        lastAtom = null;
+      } else {
+        if (isIFamily(cp)) classCovers = true;
+        lastAtom = cp;
+      }
+    };
     // True when the token just emitted is a bare literal that is guaranteed to
-    // consume one ASCII word character (so a following `\b` only has to look
-    // at the character after it).
+    // consume one word character (so a following `\b` only has to look at the
+    // character after it).
     let prevWord = false;
     for (let k = 0; k < src.length; k++) {
       const c = src[k];
+      if (inClass) {
+        const first = classFirst;
+        classFirst = false;
+        if (c === "\\") {
+          const [cp, span] = escapeValue(src, k + 1);
+          const n = src[k + 1];
+          if (n === "s") out += S_CLASS;
+          else if (n === "w") out += W_CLASS;
+          else if (n === "d") out += "\\p{Nd}";
+          else out += "\\" + src.slice(k + 1, k + 1 + span);
+          k += span;
+          if (cp === null) { lastAtom = null; rangeFrom = null; } else classAtom(cp);
+          continue;
+        }
+        if (c === "]" && !first) {
+          if (ignoreCase && classCovers) out += I_FAMILY;
+          out += "]";
+          inClass = false;
+          prevWord = false;
+          continue;
+        }
+        if (c === "-" && lastAtom !== null && rangeFrom === null && src[k + 1] !== "]" && k + 1 < src.length) {
+          rangeFrom = lastAtom;
+          out += "-";
+          continue;
+        }
+        const cp = src.codePointAt(k);
+        const ch = String.fromCodePoint(cp);
+        k += ch.length - 1;
+        // A "]" first in the class is a literal in Python; JS needs it escaped.
+        // So does a literal "-": the i family may be appended after it, and a
+        // bare "-" there would turn into a range.
+        out += ch === "]" || ch === "[" || ch === "-" ? "\\" + ch : ch;
+        classAtom(cp);
+        continue;
+      }
       if (c === "\\") {
         const n = src[k + 1];
         k++;
-        if (n === "b" && !inClass) {
+        if (n === "b") {
           const nx = src[k + 1];
           const nq = src[k + 2];
           if (prevWord) {
@@ -84,23 +164,39 @@
           } else {
             out += B_BOUNDARY;
           }
-        } else if (n === "b") out += "\\b";
-        else if (n === "s") out += inClass ? S_CLASS : "[" + S_CLASS + "]";
-        else if (n === "w") out += inClass ? W_CLASS : "[" + W_CLASS + "]";
-        else if (n === "d") out += "\\p{Nd}";
-        else out += "\\" + n;
-        prevWord = false;
+          prevWord = false;
+          continue;
+        }
+        if (n === "s") { out += "[" + S_CLASS + "]"; prevWord = false; continue; }
+        if (n === "w") { out += "[" + W_CLASS + "]"; prevWord = false; continue; }
+        if (n === "d") { out += "\\p{Nd}"; prevWord = false; continue; }
+        const [cp, span] = escapeValue(src, k);
+        if (ignoreCase && cp !== null && isIFamily(cp)) {
+          out += "[" + I_FAMILY + "]";
+          prevWord = true;
+        } else {
+          out += "\\" + src.slice(k, k + span);
+          prevWord = false;
+        }
+        k += span - 1;
         continue;
       }
-      if (c === "[" && !inClass) { inClass = true; prevWord = false; out += c; continue; }
-      if (c === "]" && inClass) { inClass = false; prevWord = false; out += c; continue; }
-      if (c === "." && !inClass) { out += "[^\\n]"; prevWord = false; continue; }
+      if (c === "[") {
+        inClass = true; classFirst = true; classCovers = false; lastAtom = null; rangeFrom = null; prevWord = false;
+        out += c;
+        if (src[k + 1] === "^") { out += "^"; k++; }
+        continue;
+      }
+      if (c === "." ) { out += "[^\\n]"; prevWord = false; continue; }
+      const cp = src.codePointAt(k);
       // Only under IGNORECASE. A case-sensitive Python pattern matches "i" and
       // nothing else, so widening it there would quietly match Turkish text
       // that CPython does not.
-      if ((c === "i" || c === "I") && ignoreCase) { out += inClass ? "iıİ" : "[iıİ]"; prevWord = !inClass; continue; }
-      out += c;
-      prevWord = !inClass && RE_ASCII_WORD.test(c);
+      if (ignoreCase && isIFamily(cp)) { out += "[" + I_FAMILY + "]"; prevWord = true; continue; }
+      const ch = String.fromCodePoint(cp);
+      k += ch.length - 1;
+      out += ch;
+      prevWord = RE_ASCII_WORD.test(ch);
     }
     return out;
   }

@@ -136,3 +136,78 @@ def test_py_is_upper_matches_cpython() -> None:
                 bad.append(hex(cp))
     print(f"pyIsUpper mismatches before exclusion: {mismatches}, excluded as unassigned: {excluded}")
     assert not bad, bad[:20]
+
+
+# Character classes and literals under IGNORECASE. CPython treats i, I, İ and ı
+# as one class (simple lowercase plus its own i/ı equivalence); JS /iu folds
+# only i/I, so compilePy appends the family to any class that reaches it, ranges
+# included. Each pattern is compared one character at a time over every code
+# point that has any case behaviour at all, plus Latin-1 and the ASCII punctuation
+# a misplaced "-" could turn into a range.
+_IGNORECASE_PATTERNS = [
+    "[a-z]", "[A-Z]", "[a-zA-Z]", "[h-j]", "[a-h]", "[j-z]", "[x-z]", "[e-g]",
+    "[^a-z]", "[^A-Z]", "[\\x41-\\x5a]", "[\\x69]", "[\\u0130-\\u0131]",
+    "[ıİ]", "[İ]", "[ı]", "[I]", "[i]", "i", "I", "ı", "İ", "\\x49", "\\u0131",
+    "[s]", "[k]", "[μ]", "[σ]", "[ß]", "[ǅ]", "[ω]",
+    "[a-zA-Z0-9_]", "[A-Za-z0-9_.-]", "[a-z\\d]",
+    "[-a]", "[a-]", "[^-i]", "[-i]", "[i-]", "[.-]", "[\\]i]", "[]i]", "[^]i]", "[\\-i]",
+]
+
+
+def _case_candidates() -> list[int]:
+    cps = set(range(0x250))
+    for cp in range(0x110000):
+        if 0xD800 <= cp <= 0xDFFF:
+            continue
+        ch = chr(cp)
+        if ch.lower() != ch or ch.upper() != ch or ch.casefold() != ch:
+            cps.add(cp)
+    return sorted(cps)
+
+
+def test_ignorecase_classes_match_cpython() -> None:
+    import unicodedata
+    cands = _case_candidates()
+    # Input over stdin, one result per pattern; a pattern the translation turns
+    # into an invalid JS regex comes back as null rather than aborting the run.
+    script = (
+        "const P=require(%s);let raw='';process.stdin.on('data',(c)=>raw+=c);"
+        "process.stdin.on('end',()=>{const {cands,pats}=JSON.parse(raw);const out={};"
+        "for(const p of pats){let re;try{re=new RegExp('^(?:'+P.translatePyPattern(p,true)+')$','iu');}"
+        "catch(e){out[p]=null;continue;}"
+        "out[p]=cands.filter((cp)=>re.test(String.fromCodePoint(cp)));}"
+        "process.stdout.write(JSON.stringify(out));});"
+    ) % json.dumps(str(ROOT / "js" / "pyre.js"))
+    js = json.loads(subprocess.run([NODE, "-e", script], input=json.dumps({"cands": cands, "pats": _IGNORECASE_PATTERNS}),
+                                   capture_output=True, text=True, check=True).stdout)
+    bad = {}
+    for p in _IGNORECASE_PATTERNS:
+        r = re.compile(p, re.IGNORECASE)
+        py = {cp for cp in cands if r.fullmatch(chr(cp))}
+        if js[p] is None:
+            bad[p] = "invalid JS regex"
+            continue
+        diff = sorted(cp for cp in py ^ set(js[p]) if unicodedata.category(chr(cp)) != "Cn")
+        if diff:
+            bad[p] = [hex(cp) for cp in diff[:12]]
+    assert not bad, bad
+
+
+def test_ignorecase_word_class_u0345_known_divergence() -> None:
+    """U+0345 COMBINING GREEK YPOGEGRAMMENI: the one code point left over.
+
+    It is Mn, so CPython's \\w never matches it, IGNORECASE or not. JS /iu
+    compares case-folded characters, and U+0345 folds to U+03B9 (a letter), so
+    [\\p{L}\\p{N}_] under /iu matches it and no class or lookaround can tell it
+    from ι in that mode. Only regexp modifiers ((?-i:...)) could, and the
+    engines this page targets do not all have them yet. This pins the
+    divergence so that a fix (or an engine change) is noticed.
+    """
+    script = ("const P=require(%s);process.stdout.write(JSON.stringify("
+              "[new RegExp('^'+P.translatePyPattern('\\\\w',true)+'$','iu').test('\\u0345'),"
+              "new RegExp('^'+P.translatePyPattern('\\\\w',true)+'$','iu').test('\\u03b9')]))"
+              ) % json.dumps(str(ROOT / "js" / "pyre.js"))
+    got = json.loads(subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert re.fullmatch(r"\w", "ͅ", re.I) is None
+    assert re.fullmatch(r"\w", "ι", re.I) is not None
+    assert got == [True, True]
