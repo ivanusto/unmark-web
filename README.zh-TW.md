@@ -243,6 +243,13 @@ node scripts/check-upstream.mjs                                                 
 
 各版完整說明見 [releases](https://github.com/ivanusto/unmark-web/releases)。
 
+### [v0.13.1](https://github.com/ivanusto/unmark-web/releases/tag/v0.13.1)
+
+- **字元類別在不分大小寫時比對 `İ`、`ı` 的方式與 CPython 一致。** CPython 在不分大小寫比對時，把 `i`、`I`、`İ`（U+0130）、`ı`（U+0131）視為同一類，字面字元與字元類別都一樣，所以 `[a-z]` 加上 `re.I` 也會比對到 `İ` 與 `ı`，`[^a-z]` 則不會。`js/pyre.js` 原本只展開單獨的 `i`，碰到含 `i` 的字元類別或範圍就漏掉這兩個字元，因為 JS 的 `/iu` 不會把它們折成 `i`。現在只要字元類別涵蓋到這一類（包括範圍與 `\xHH`、`\uHHHH` 端點），就會補上整組；類別外的 `ı`、`İ` 及其跳脫寫法也一併展開。目前移植的樣式都沒有用到這種寫法，所以清除與評分結果不變。新增的測試以 44 個樣式，對所有有大小寫行為的碼位與 CPython 逐一比對。
+- 類別開頭的 `]` 與字面的 `-` 在產生的 JS 中改為跳脫，與 Python 的解讀一致。
+- 仍有一個差異，已用測試釘住：U+0345（希臘文組合下標 iota）。CPython 的 `\w` 不會比對到它，但在 `/iu` 下它會折成 `ι`，沒有 regexp modifiers 就無法區分兩者，而目標引擎還不是每個都支援。
+- 2155 個測試。
+
 ### [v0.13.0](https://github.com/ivanusto/unmark-web/releases/tag/v0.13.0)
 
 - **檔案開頭的 UTF-8 BOM 會保留。** [#456](https://github.com/guillaumemeyer/watermarks-remover/pull/456) 把開頭的 `EF BB BF` 視為編碼簽章（Windows PowerShell 5.1 與 Excel CSV 需要它），不是 Layer A 的 `U+FEFF` 載體。頁面現在處理 Markdown、HTML、SVG 與純文字時，先把它分離、清除後再補回；出現在其他位置的 `U+FEFF` 照樣移除。純文字也改用與上游相同的解碼方式，不合法的 UTF-8 位元組會原樣保留，不再變成 `U+FFFD`。
