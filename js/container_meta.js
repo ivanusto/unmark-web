@@ -508,17 +508,32 @@
     return out;
   }
 
+  // For an element start tag (not a comment, declaration or processing
+  // instruction) the match only locates the tag: findTagEnd decides where it
+  // ends, so a quoted ">" or "/>" does not end it, and an empty element
+  // (<tag/>) is skipped instead of swallowing its siblings up to the next
+  // closing tag (upstream #482).
+
   function* iterTagBlocks(text, openRe, closeRe) {
     const closes = allMatches(closeRe, text);
+    if (!closes.length) return;
     let ci = 0;
-    let lastEnd = 0;
-    for (const [os, oe] of allMatches(openRe, text)) {
-      if (os < lastEnd) continue;
+    let pos = 0;
+    for (;;) {
+      openRe.lastIndex = pos;   // set on every pass: the consumer runs between yields
+      const om = openRe.exec(text);
+      if (om === null) return;
+      const os = om.index;
+      let oe = os + om[0].length;
+      if (text[os] === "<" && text[os + 1] !== "!" && text[os + 1] !== "?") {
+        oe = findTagEnd(text, os);
+        if (oe <= os + 1 || text[oe - 1] !== ">" || text[oe - 2] === "/") { pos = oe; continue; }
+      }
       while (ci < closes.length && closes[ci][0] < oe) ci += 1;
       if (ci >= closes.length) return;
       const [cs, ce] = closes[ci];
       yield [os, oe, cs, ce];
-      lastEnd = ce;
+      pos = ce;
     }
   }
 
@@ -619,9 +634,9 @@
 
   // ---- SVG ---------------------------------------------------------------
 
-  const SVG_METADATA_OPEN_RE = compilePy("<metadata\\b[^>]*>", true);
+  const SVG_METADATA_OPEN_RE = compilePy("<metadata(?=[ \\t\\r\\n\\f/>])", true);
   const SVG_METADATA_CLOSE_RE = compilePy("</metadata\\s*>", true);
-  const SVG_XMPMETA_OPEN_RE = compilePy("<x:xmpmeta\\b[^>]*>", true);
+  const SVG_XMPMETA_OPEN_RE = compilePy("<x:xmpmeta(?=[ \\t\\r\\n\\f/>])", true);
   const SVG_XMPMETA_CLOSE_RE = compilePy("</x:xmpmeta\\s*>", true);
   const SVG_COMMENT_OPEN_RE = compilePy("<!--", false);
   // HTML comment end tags are "-->" or "--!>". XML/SVG only emits "-->", but
@@ -940,6 +955,10 @@
    * whole-tag fallback for that form. */
   const META_CONTENT_VALUE_RE = compilePy("(\\bcontent\\s*=\\s*)([\"'])(?:(?!\\2).)*\\2", true);
 
+  // Claude Artifact pages use this meta to control safe-area layout. The vendor
+  // prefix is a namespace here, not a provenance mark (upstream #462).
+  const LAYOUT_META_NAME = "claude:viewport-fit-sides";
+
   /**
    * True when an HTML <meta> tag is evidence of a provenance mark. Only the
    * `content` value is judged by the free-prose rule; the rest of the tag keeps
@@ -958,7 +977,9 @@
      * Blanking is skipped only when the value is genuinely unterminated, and
      * an unterminated tag keeps the whole-tag scan. */
     META_CONTENT_VALUE_RE.lastIndex = 0;
-    const skeleton = tag.replace(META_CONTENT_VALUE_RE, "$1$2$2");
+    let skeleton = tag.replace(META_CONTENT_VALUE_RE, "$1$2$2");
+    // Blank only the known layout name, so the rest of the tag is still scanned.
+    if (name.toLowerCase() === LAYOUT_META_NAME) skeleton = skeleton.replace(name, "");
     const low = skeleton.toLowerCase();
     if (search(AI_META_NAME_RE, skeleton) || IM.AI_META_HINTS.slice(0, 12).some((h) => low.includes(h.toLowerCase()))) {
       return true;
@@ -1034,7 +1055,11 @@
     if (i < n && openTag[i] === "<") i += 1;
     while (i < n && !(HTML_SPACE + "/>").includes(openTag[i])) i += 1;  // tag name
     while (i < n) {
-      while (i < n && HTML_SPACE.includes(openTag[i])) i += 1;
+      /* "/" between attributes is a separator in HTML. It also has to be
+       * skipped for the scan to advance: the name and value loops below both
+       * stop on it, so <script src="app.js"/> used to spin here forever
+       * (upstream #481). */
+      while (i < n && (HTML_SPACE + "/").includes(openTag[i])) i += 1;
       if (i >= n || openTag[i] === ">") return false;
       const nameStart = i;
       while (i < n && !("=" + HTML_SPACE + "/>").includes(openTag[i])) i += 1;
