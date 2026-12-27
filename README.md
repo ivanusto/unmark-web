@@ -248,6 +248,14 @@ No build step, no dependencies at runtime. CSP: `default-src 'self'; connect-src
 
 Full notes on each [release](https://github.com/ivanusto/unmark-web/releases).
 
+### [v0.13.2](https://github.com/ivanusto/unmark-web/releases/tag/v0.13.2)
+
+- **HTML with a self-closing script tag no longer hangs the engine.** `<script src="app.js"/>`, `<script ... />` or `<script/type=...>` followed by a `</script>` sent the attribute scan into an endless loop, in inspection and cleaning alike, so the file never finished (and a page opened from `file://` froze). `/` between attributes is now a separator, as in HTML. Ported from [#481](https://github.com/guillaumemeyer/watermarks-remover/pull/481).
+- **An empty `<metadata/>` in an SVG no longer takes the drawing with it.** It was read as an opening tag and paired with the next `</metadata>`, which deleted everything in between. Empty elements are now skipped, and a quoted `>` or `/>` in an attribute value no longer ends the tag. The same applies to `<x:xmpmeta>`. Ported from [#482](https://github.com/guillaumemeyer/watermarks-remover/pull/482).
+- **`claude:viewport-fit-sides` is kept.** Claude Artifact pages use this `<meta>` for layout, and it is not a provenance mark. Any other vendor name in the same tag, and an AI marker in its `content`, is still caught. Ported from [#462](https://github.com/guillaumemeyer/watermarks-remover/pull/462).
+- The parity tests now fail after 30 seconds instead of hanging when a scanner stops advancing.
+- 2217 tests.
+
 ### [v0.13.1](https://github.com/ivanusto/unmark-web/releases/tag/v0.13.1)
 
 - **Character classes match `İ` and `ı` the way CPython does under IGNORECASE.** CPython treats `i`, `I`, `İ` (U+0130) and `ı` (U+0131) as one class when matching case-insensitively, in literals and in character classes alike, so `[a-z]` with `re.I` also matches `İ` and `ı`, and `[^a-z]` does not. `js/pyre.js` only widened a bare `i`, so a class or a range that reached `i` missed both, because JS `/iu` folds neither. It now adds the family to any class that reaches it, ranges and `\xHH`/`\uHHHH` endpoints included, and widens `ı`, `İ` and their escapes outside classes too. No shipping pattern used such a class, so cleaning and scoring results do not change. A new test compares 44 patterns with CPython over every code point that has case behaviour.

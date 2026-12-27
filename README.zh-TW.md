@@ -243,6 +243,14 @@ node scripts/check-upstream.mjs                                                 
 
 各版完整說明見 [releases](https://github.com/ivanusto/unmark-web/releases)。
 
+### [v0.13.2](https://github.com/ivanusto/unmark-web/releases/tag/v0.13.2)
+
+- **HTML 含自閉合的 script 標籤時，引擎不再卡死。** `<script src="app.js"/>`、`<script ... />` 或 `<script/type=...>` 後面若有 `</script>`，屬性掃描會進入無窮迴圈，檢查與清除都一樣，檔案永遠處理不完（從 `file://` 開啟的頁面則會整個凍結）。現在屬性之間的 `/` 依 HTML 規則視為分隔字元。移植自 [#481](https://github.com/guillaumemeyer/watermarks-remover/pull/481)。
+- **SVG 裡的空元素 `<metadata/>` 不再連圖形一起刪掉。** 它原本被當成開始標籤，與後面的 `</metadata>` 配對，中間的內容全部遭到刪除。現在會略過空元素，屬性值引號內的 `>` 或 `/>` 也不再被當成標籤結尾。`<x:xmpmeta>` 同樣適用。移植自 [#482](https://github.com/guillaumemeyer/watermarks-remover/pull/482)。
+- **保留 `claude:viewport-fit-sides`。** Claude Artifact 頁面用這個 `<meta>` 控制版面，它不是來源標記。同一個標籤裡的其他廠商名稱，以及 `content` 裡的 AI 標記，仍然會抓出來。移植自 [#462](https://github.com/guillaumemeyer/watermarks-remover/pull/462)。
+- 掃描器若停止前進，parity 測試會在 30 秒後失敗，不再無限等待。
+- 2217 個測試。
+
 ### [v0.13.1](https://github.com/ivanusto/unmark-web/releases/tag/v0.13.1)
 
 - **字元類別在不分大小寫時比對 `İ`、`ı` 的方式與 CPython 一致。** CPython 在不分大小寫比對時，把 `i`、`I`、`İ`（U+0130）、`ı`（U+0131）視為同一類，字面字元與字元類別都一樣，所以 `[a-z]` 加上 `re.I` 也會比對到 `İ` 與 `ı`，`[^a-z]` 則不會。`js/pyre.js` 原本只展開單獨的 `i`，碰到含 `i` 的字元類別或範圍就漏掉這兩個字元，因為 JS 的 `/iu` 不會把它們折成 `i`。現在只要字元類別涵蓋到這一類（包括範圍與 `\xHH`、`\uHHHH` 端點），就會補上整組；類別外的 `ı`、`İ` 及其跳脫寫法也一併展開。目前移植的樣式都沒有用到這種寫法，所以清除與評分結果不變。新增的測試以 44 個樣式，對所有有大小寫行為的碼位與 CPython 逐一比對。

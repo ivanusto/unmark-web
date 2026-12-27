@@ -119,7 +119,7 @@
       "id": "watermarks-remover/service/scripts/container_meta.py#tag-blocks",
       "url": "https://raw.githubusercontent.com/guillaumemeyer/watermarks-remover/main/service/scripts/container_meta.py",
       "history": "https://github.com/guillaumemeyer/watermarks-remover/commits/main/service/scripts/container_meta.py",
-      "sha256": "057d8d9d8cca39e479cf405998488a73cb3b6f7ced3c1a675cfda0332956cc65",
+      "sha256": "92d72591abaa9cc7d9fb9a3bcbb1789fe40feec032244c1a6f55605807fcbfe4",
       "slice": {
         "from": "^def _iter_tag_blocks\\(",
         "until": "^_FM_RE = re\\.compile"
@@ -128,13 +128,13 @@
         "js/container_meta.js",
         "tests/test_container_meta_parity.py"
       ],
-      "comment": "_iter_tag_blocks, _drop_tag_blocks and _drop_blocks_if: the linear pairing of opening and closing tags that replaced the lazy '.*?</close>' idiom, preserving its match semantics. Since upstream #366 the range also holds the HTML and Markdown provenance-comment helpers built on them (_PROVENANCE_COMMENT_RE, _MD_FENCE_RE, _comment_is_provenance, _md_prose_spans, _provenance_comments, _drop_provenance_comments), ported in full. _MD_FENCE_RE is written out by hand rather than with the JS `m` flag, because JS's ^ and $ also hold at a carriage return and at U+2028/U+2029, where Python's re.M holds only at a line feed. The comment pattern is also the first here to lean on Python's `.` (anything but a line feed) and Unicode `\\d`, which js/pyre.js now translates."
+      "comment": "_iter_tag_blocks, _drop_tag_blocks and _drop_blocks_if: the linear pairing of opening and closing tags that replaced the lazy '.*?</close>' idiom, preserving its match semantics. Since upstream #366 the range also holds the HTML and Markdown provenance-comment helpers built on them (_PROVENANCE_COMMENT_RE, _MD_FENCE_RE, _comment_is_provenance, _md_prose_spans, _provenance_comments, _drop_provenance_comments), ported in full. _MD_FENCE_RE is written out by hand rather than with the JS `m` flag, because JS's ^ and $ also hold at a carriage return and at U+2028/U+2029, where Python's re.M holds only at a line feed. The comment pattern is also the first here to lean on Python's `.` (anything but a line feed) and Unicode `\\d`, which js/pyre.js now translates. Upstream #482 is ported in full: for an element start tag _iter_tag_blocks takes the end of the tag from _find_tag_end instead of from the pattern, so a quoted '>' or '/>' does not end it, and an empty element (<metadata/>) is skipped instead of pairing with a later closing tag and taking everything in between with it. Not mirrored from this range: _xml_cdata_spans and _iter_xml_tag_blocks (upstream #476), a CDATA-aware variant that only _scrub_ooxml_zip calls, for docProps XML inside DOCX/XLSX/PPTX, which this port does not open."
     },
     {
       "id": "watermarks-remover/service/scripts/container_meta.py#svg",
       "url": "https://raw.githubusercontent.com/guillaumemeyer/watermarks-remover/main/service/scripts/container_meta.py",
       "history": "https://github.com/guillaumemeyer/watermarks-remover/commits/main/service/scripts/container_meta.py",
-      "sha256": "3dd38c916f2e7ba756bda3cb51b329f339ec636202ca7cb1ed1aa219b9a2fcfe",
+      "sha256": "6071633305fc4f280ab01ce254e5d38a246bd4914c200f973d2fdabef9962137",
       "slice": {
         "from": "^_SVG_METADATA_OPEN_RE = re\\.compile",
         "until": "^_ODT_GENERATOR_OPEN_RE = re\\.compile"
@@ -143,7 +143,7 @@
         "js/container_meta.js",
         "tests/test_container_meta_parity.py"
       ],
-      "comment": "The whole SVG section: the block regexes, inspect_svg, the XML declaration scanners from upstream #288 (_xml_decl_keyword, _xml_decl_end, _strip_xml_declarations), _strip_root_svg_attrs and clean_svg. Ported in full. Note the two decode modes, which are not interchangeable: clean_svg uses surrogateescape so a file that is not valid UTF-8 survives byte for byte, while inspect_svg uses replace. js/container_meta.js writes both out by hand, because TextDecoder offers neither."
+      "comment": "The whole SVG section: the block regexes, inspect_svg, the XML declaration scanners from upstream #288 (_xml_decl_keyword, _xml_decl_end, _strip_xml_declarations), _strip_root_svg_attrs and clean_svg. Ported in full. Note the two decode modes, which are not interchangeable: clean_svg uses surrogateescape so a file that is not valid UTF-8 survives byte for byte, while inspect_svg uses replace. js/container_meta.js writes both out by hand, because TextDecoder offers neither. Since upstream #482 the <metadata> and <x:xmpmeta> opening patterns match only the tag name and a following separator; _iter_tag_blocks finds where the tag ends."
     },
     {
       "id": "watermarks-remover/service/scripts/container_meta.py#markdown",
@@ -164,7 +164,7 @@
       "id": "watermarks-remover/service/scripts/container_meta.py#html",
       "url": "https://raw.githubusercontent.com/guillaumemeyer/watermarks-remover/main/service/scripts/container_meta.py",
       "history": "https://github.com/guillaumemeyer/watermarks-remover/commits/main/service/scripts/container_meta.py",
-      "sha256": "70d20611b00dc1b3d5e32313ce0e7e17e39f99d998324f34df1a46451a9c761f",
+      "sha256": "4e28f28b2e6f8db33402977c0dfb4164b3fb9501776d55e08011a648c3f595bd",
       "slice": {
         "from": "^_META_TAG_RE = re\\.compile",
         "until": "^# SVG$"
@@ -173,7 +173,7 @@
         "js/container_meta.js",
         "tests/test_container_meta_parity.py"
       ],
-      "comment": "The whole HTML section: _meta_attrs, _is_cms_generator_meta, _meta_tag_is_ai, _find_tag_end, _iter_script_blocks, _script_tag_is_jsonld, inspect_html and clean_html. Ported in full. This used to carry a deliberate divergence: _iter_script_blocks and _iter_data_uris lowercased the whole document to find '<script' and 'data:image/', then indexed the ORIGINAL string with the result's offsets, and U+0130 lowercases to two characters, so one such character hid a JSON-LD provenance block and mis-parsed an embedded data URI. js/container_meta.js always lowercased ASCII only. Reported as guillaumemeyer/watermarks-remover#354 and fixed upstream by #364 the same way, so the two agree again and tests/test_container_meta_parity.py now asserts agreement on the inputs that used to separate them. Upstream #366 (provenance comments, reported and dropped after the JSON-LD pass) and #373 (quote-aware _META_ATTR_RE and _META_CONTENT_VALUE_RE, so an apostrophe inside a double-quoted content value neither ends it early nor hides a marker behind it) are ported in full. Upstream #401 (_META_TAG_RE is quote-aware, so a '>' inside a quoted content value no longer truncates the tag), #407 (_meta_attrs is a single forward scan over _META_ATTR_NAMES instead of a backreference regex, with the same substring matching and the same later-attribute-wins rule) and #400 (data-ai attributes match only the bare name or a data-ai-/data-ai_ separator, so data-aid and data-airline are left alone) are ported in full. Upstream 6f8be67 is ported in full: data-ai* attributes are found and dropped only inside real start tags, by a quote-aware linear scan (_find_start_tag_end, _iter_start_tags, _data_ai_attr_spans, _drop_data_ai_attrs_from_start_tags), so a value holding the other quote is taken whole and data-ai=\"...\" written in body prose is no longer reported or deleted. Not mirrored from the same range of commits: ee54dae's detect_container_format sniffing (HTML before SVG, '<svg' as a tag) and its LaTeX changes. The page routes by extension, as upstream does whenever there is one, and this port has no LaTeX handler."
+      "comment": "The whole HTML section: _meta_attrs, _is_cms_generator_meta, _meta_tag_is_ai, _find_tag_end, _iter_script_blocks, _script_tag_is_jsonld, inspect_html and clean_html. Ported in full. This used to carry a deliberate divergence: _iter_script_blocks and _iter_data_uris lowercased the whole document to find '<script' and 'data:image/', then indexed the ORIGINAL string with the result's offsets, and U+0130 lowercases to two characters, so one such character hid a JSON-LD provenance block and mis-parsed an embedded data URI. js/container_meta.js always lowercased ASCII only. Reported as guillaumemeyer/watermarks-remover#354 and fixed upstream by #364 the same way, so the two agree again and tests/test_container_meta_parity.py now asserts agreement on the inputs that used to separate them. Upstream #366 (provenance comments, reported and dropped after the JSON-LD pass) and #373 (quote-aware _META_ATTR_RE and _META_CONTENT_VALUE_RE, so an apostrophe inside a double-quoted content value neither ends it early nor hides a marker behind it) are ported in full. Upstream #401 (_META_TAG_RE is quote-aware, so a '>' inside a quoted content value no longer truncates the tag), #407 (_meta_attrs is a single forward scan over _META_ATTR_NAMES instead of a backreference regex, with the same substring matching and the same later-attribute-wins rule) and #400 (data-ai attributes match only the bare name or a data-ai-/data-ai_ separator, so data-aid and data-airline are left alone) are ported in full. Upstream 6f8be67 is ported in full: data-ai* attributes are found and dropped only inside real start tags, by a quote-aware linear scan (_find_start_tag_end, _iter_start_tags, _data_ai_attr_spans, _drop_data_ai_attrs_from_start_tags), so a value holding the other quote is taken whole and data-ai=\"...\" written in body prose is no longer reported or deleted. Not mirrored from the same range of commits: ee54dae's detect_container_format sniffing (HTML before SVG, '<svg' as a tag) and its LaTeX changes. The page routes by extension, as upstream does whenever there is one, and this port has no LaTeX handler. Upstream #481 is ported in full: _script_tag_is_jsonld skips '/' between attributes as a separator. Before that it stopped advancing on one, so <script src=\"app.js\"/> followed by a </script> never returned, here as well as upstream. Upstream #462 is ported in full: the layout setting claude:viewport-fit-sides, which Claude Artifact pages carry, is blanked from the tag before the vendor scan, and the rest of the tag is still scanned."
     }
   ]
 }
