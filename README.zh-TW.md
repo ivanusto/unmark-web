@@ -27,7 +27,7 @@
 | `.md` `.html` `.svg` | 完整容器清理，再對內容套用 Layer A。SVG：`<metadata>` 與 `<x:xmpmeta>` 區塊、XML 的 DOCTYPE／ENTITY 宣告、帶 AI 標記的註解、根元素上像生成器的屬性。HTML：指名生成器的 `<meta>` 標籤、JSON-LD 來源標記區塊、點名 AI 工具或寫著 AI-generated／C2PA／content credential 的 `<!-- -->` 註解、`data-ai*` 屬性。Markdown：AI frontmatter 鍵連同其下的巢狀行，但 Claude Code 的 agent 或 skill 定義例外，它的 `model` 與 `tools` 是設定不是來源標記；以及圍欄程式碼區塊以外的同類註解。三者共通：內嵌的 `data:image/…` 會被丟回圖片清除器。非 UTF-8 的檔案會逐位元原樣回來，只少掉刻意移除的部分。 | 同左，另加 ZIP 與 PDF 容器 |
 | PNG / JPEG / WebP / AVIF / HEIC | 移除 `tEXt/zTXt/iTXt/eXIf/caBX/c2*` 區塊、`APPn`（JFIF 除外）與 `COM` 區段、`EXIF/XMP/ICCP/C2PA` RIFF 區塊並修正 VP8X 旗標，以及 ISOBMFF 的 `jumb/c2pa/uuid` 盒與其 `meta` 子盒，涵蓋 XMP 的 user type 與 C2PA 來源標記的 user type `d8fec3d6-…`。像素不動（不經 canvas 重新編碼）。「保留非 AI 中繼資料」模式只移除帶有 AI／C2PA 跡象的區塊。 | 同左，若有安裝則額外提供像素域後端 |
 | BMP / GIF / TIFF | BMP：移除像素資料之後的尾端位元組（BMP 中繼資料唯一可能存在的位置）並改寫檔案大小欄位。GIF：移除註解與 XMP／未知的 application extension，保留 NETSCAPE2.0 循環與 ICC。TIFF（classic 與 BigTIFF）：走訪 IFD 鏈並移除 XMP／EXIF／GPS／IPTC／Photoshop／MakerNote 標籤，逐一原地修補 IFD，讓 strip 與 tile 的 offset 保持有效。 | 同左 |
-| PDF / DOCX / ODT / EPUB | 不支援（需要伺服器） | 支援 |
+| PDF / DOCX / XLSX / PPTX / ODT / EPUB | 不支援（需要伺服器） | 支援 |
 | MP4／MOV／M4A／M4V／WAV／MP3／FLAC | 移除 MP4 與 AVIF／HEIC 共用的 `jumb`／`c2pa`／`uuid` ISOBMFF 盒，以及 `moov/udta` 的生成器標籤；WAV 的 `C2PA`、`LIST INFO`、`id3 ` chunk；MP3 的 ID3v2 frame；FLAC 裡 C2PA 的 `GEOB application/c2pa` frame。取樣與影格完全不動。透過 `File.slice()` 讀取，長片與短片耗用的記憶體一樣多。 | 同上 |
 | 統計式文字浮水印（Kirchenbauer／KGW、SynthID-Text） | **只偵測**，透過選用的本機 [sidecar](sidecar/README.md)（需要模型與生成端的 key）；不移除，改寫請見上游 Layer B | 伺服器宣告文字偵測器時走上游 `/detect`（MarkLLM harness） |
 | 像素式浮水印（SynthID image 等） | **不支援** | 僅能透過上游後端 |
@@ -66,6 +66,8 @@ API 金鑰只會以 `Authorization: Bearer …` 送往你所設定的 URL，而�
 
 - **讓伺服器改寫 TXT 檔（Layer B）**：預設不勾選，只在使用伺服器時顯示。上游服務清理純文字時，除非另外指定，否則會用它設定的模型改寫內容。不勾選時，頁面會送出 `layer_b: false`，只移除隱形字元。上游 v0.7.0 與更早的版本沒有這個選項，頁面會改在本機清理並註明。勾選後用字會改變，文字也會送到該模型。
 - **保留非 AI 中繼資料**：也適用於 DOCX、XLSX、PPTX。不勾選時，文件本身的標題、修訂次數、狀態與語言會一併清空（需要比 v0.7.0 新的服務）。作者欄位則不論是否勾選都會清除。
+
+**Office 檔案與上游 v0.7.0**：文件同時含有空的文字元素（`<w:t/>`、`<t/>`、`<a:t/>`）與要移除的隱形字元時，這個版本可能寫出損壞的 DOCX、XLSX 或 PPTX。[#482](https://github.com/guillaumemeyer/watermarks-remover/pull/482) 已在上游 `main` 修正，時間在 v0.7.0 之後。在新版發行之前，處理 Office 檔案請從 `main` 執行服務，並保留原始檔。
 
 ## AI 改寫（選用，僅限本機）
 
@@ -247,6 +249,13 @@ node scripts/check-upstream.mjs                                                 
 ## 版本紀錄
 
 各版完整說明見 [releases](https://github.com/ivanusto/unmark-web/releases)。
+
+### [v0.14.1](https://github.com/ivanusto/unmark-web/releases/tag/v0.14.1)
+
+- **XLSX 與 PPTX 比照其他需要伺服器的文件列出。** 上游服務原本就能清理這兩種格式，連上伺服器後把檔案拖進頁面也能處理。但檔案選擇器沒有列出它們，格式說明沒有提到，沒有伺服器時還會顯示「不支援的檔案類型」，而不是提示需要伺服器。舊的二進位格式 `.xls`、`.ppt` 上游同樣不支援，請先另存成 `.xlsx` 或 `.pptx`。
+- 新增一組測試，比對頁面的格式分流、檔案選擇器、三個語系的格式說明與上游的清單，避免某個格式又在其中一處漏列。
+- 已知問題在上游服務，不在本頁：Office 檔案同時含有空的文字元素與隱形字元時，上游 v0.7.0 可能把檔案寫壞。[#482](https://github.com/guillaumemeyer/watermarks-remover/pull/482) 已在上游 `main` 修正，見「連接伺服器」一節。
+- 2246 個測試。
 
 ### [v0.14.0](https://github.com/ivanusto/unmark-web/releases/tag/v0.14.0)
 

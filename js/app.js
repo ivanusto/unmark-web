@@ -36,7 +36,7 @@
    * else, with a note saying the metadata inside needed a server. */
   const CONTAINER_KIND = { svg: "svg", html: "html", htm: "html", md: "markdown", markdown: "markdown" };
   const CONTAINER_MIME = { svg: "image/svg+xml", html: "text/html;charset=utf-8", markdown: "text/markdown;charset=utf-8" };
-  const SERVER_ONLY_EXT = new Set(["pdf", "docx", "odt", "epub", ...AV_SERVER_ONLY_EXT]);
+  const SERVER_ONLY_EXT = new Set(["pdf", "docx", "xlsx", "pptx", "odt", "epub", ...AV_SERVER_ONLY_EXT]);
 
   const fmtBytes = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(2)} MB`;
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };

@@ -29,7 +29,7 @@ Live demo: [https://ivanusto.github.io/unmark-web/](https://ivanusto.github.io/u
 | `.md` `.html` `.svg` | full container cleaning, then Layer A over the body. SVG: `<metadata>` and `<x:xmpmeta>` blocks, XML DOCTYPE/ENTITY declarations, comments carrying AI markers, generator-like root attributes. HTML: `<meta>` tags that name a generator, JSON-LD provenance blocks, `<!-- -->` comments that name an AI tool or say AI-generated, C2PA or content credential, `data-ai*` attributes. Markdown: AI frontmatter keys with the nested lines under them, except in a Claude Code agent or skill definition, whose `model` and `tools` are configuration rather than provenance, and the same comments outside fenced code blocks. All three: embedded `data:image/…` payloads, run back through the image strippers. A file that is not valid UTF-8 comes back byte for byte, minus what was removed. | same, plus the ZIP and PDF containers |
 | PNG / JPEG / WebP / AVIF / HEIC | drops `tEXt/zTXt/iTXt/eXIf/caBX/c2*` chunks, `APPn` (except JFIF) + `COM` segments, `EXIF/XMP/ICCP/C2PA` RIFF chunks with VP8X flag fix-up, and `jumb/c2pa/uuid` ISOBMFF boxes plus their `meta` sub-boxes, covering both the XMP user type and C2PA's content-provenance user type `d8fec3d6-...`. Pixels are untouched (no canvas re-encode). "Keep non-AI metadata" mode only drops blocks with AI/C2PA hints. | same, plus optional pixel-domain backends if installed |
 | BMP / GIF / TIFF | BMP: drops the trailing bytes after the pixel payload (the only place BMP metadata can live) and rewrites the file-size field. GIF: drops comment and XMP/unknown application extensions, keeping NETSCAPE2.0 looping and ICC. TIFF (classic and BigTIFF): walks the IFD chains and drops XMP/EXIF/GPS/IPTC/Photoshop/MakerNote tags, patching each IFD in place so strip and tile offsets stay valid. | same |
-| PDF / DOCX / ODT / EPUB | no (needs server) | yes |
+| PDF / DOCX / XLSX / PPTX / ODT / EPUB | no (needs server) | yes |
 | MP4 / MOV / M4A / M4V / WAV / MP3 / FLAC | drops the `jumb/c2pa/uuid` ISOBMFF boxes an MP4 shares with AVIF and HEIC, plus `moov/udta` generator tags; WAV `C2PA`, `LIST INFO` and `id3 ` chunks; ID3v2 frames in MP3, and C2PA's `GEOB application/c2pa` frame in FLAC. Samples and frames are never touched. Read through `File.slice()`, so a long recording costs no more memory than a short one. | same |
 | Statistical text watermarks (Kirchenbauer / KGW, SynthID-Text) | **detect only**, via the optional local [sidecar](sidecar/README.md) (needs a model and the generator's key); never removed, see upstream Layer B for rewriting | via upstream `/detect` (MarkLLM harness) when the server advertises text detectors |
 | Pixel watermarks (SynthID image, …) | **no** | via upstream backends only |
@@ -71,6 +71,8 @@ Two options on the *Files & media* tab matter once a server is connected:
 
 - **Let the server rewrite TXT files (Layer B)**, off by default and shown only while a server is in use. Upstream's service rewrites plain text with the model it is configured with unless told not to. Left off, the page sends `layer_b: false` and only invisible characters go. Upstream v0.7.0 and older have no such option, so there the page cleans the file on this device and says so. Ticked, the wording changes and the text goes to that model.
 - **Keep non-AI metadata** also covers DOCX, XLSX and PPTX. Unticked, the document's own title, revision, status and language are cleared too (needs a service newer than v0.7.0); author fields are cleared either way.
+
+**Office files and upstream v0.7.0:** that release can write a damaged DOCX, XLSX or PPTX when the document holds both an empty text element (`<w:t/>`, `<t/>`, `<a:t/>`) and an invisible character to remove. [#482](https://github.com/guillaumemeyer/watermarks-remover/pull/482) fixes it on upstream's `main`, after v0.7.0. Until a newer release is out, run the service from `main` for Office files, and keep the original.
 
 ## AI rewrite (optional, local only)
 
@@ -252,6 +254,13 @@ No build step, no dependencies at runtime. CSP: `default-src 'self'; connect-src
 ## Changelog
 
 Full notes on each [release](https://github.com/ivanusto/unmark-web/releases).
+
+### [v0.14.1](https://github.com/ivanusto/unmark-web/releases/tag/v0.14.1)
+
+- **XLSX and PPTX are offered like the other documents that need a server.** Upstream's service already cleaned them, and dropping one on the page with a server connected worked, but the file picker did not list them, the format text did not name them, and without a server the page said *Unsupported file type* instead of asking for one. The older binary formats, `.xls` and `.ppt`, are not supported upstream either: save them as `.xlsx` or `.pptx` first.
+- A new test compares the page's routing, its file picker, its format text in all three languages and upstream's own list, so a format cannot go missing from one of them again.
+- Known problem in the service, not in this page: upstream v0.7.0 can damage an Office file that has an empty text element and an invisible character. [#482](https://github.com/guillaumemeyer/watermarks-remover/pull/482) fixes it on upstream's `main`; see *Connecting a server*.
+- 2246 tests.
 
 ### [v0.14.0](https://github.com/ivanusto/unmark-web/releases/tag/v0.14.0)
 
