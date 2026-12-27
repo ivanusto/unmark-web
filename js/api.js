@@ -122,7 +122,25 @@
     return u8;
   }
 
+  /* The options for POST /clean. strip_all_metadata mirrors keep_non_ai_metadata
+   * the way upstream's own clean_file.py does: images and audio/video already
+   * derive one from the other on the server, but DOCX, XLSX and PPTX only clear
+   * their title, revision, status and language when it is sent.
+   * layer_b is sent for plain text only, and only to switch it off: the service
+   * otherwise rewrites the text with whatever model it is configured with. */
+  function cleanOptions({ nfkc, aggressiveHomoglyphs, keepMeta, plainText, rewrite }) {
+    const o = {
+      nfkc: !!nfkc, aggressive_homoglyphs: !!aggressiveHomoglyphs,
+      keep_non_ai_metadata: !!keepMeta, strip_all_metadata: !keepMeta, also_layer_a_text: true,
+    };
+    if (plainText && !rewrite) o.layer_b = false;
+    return o;
+  }
+  /** True when the service refused the request because it predates `name`. */
+  const isUnknownOption = (e, name) => e instanceof ApiError && e.status === 400 && e.message.includes(`unknown option: ${name}`);
+
   const api = {
+    cleanOptions, isUnknownOption,
     DEFAULT_URL, config, load, save, normalizeUrl, ApiError, bytesToBase64, base64ToBytes,
     health: () => request("GET", "/health", null, { timeoutMs: 5000 }),
     capabilities: () => request("GET", "/capabilities", null, { timeoutMs: 5000 }),
