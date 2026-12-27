@@ -68,6 +68,7 @@
       desc.textContent = cfg.baseUrl && enginePref() !== "browser" ? t("engineDescServerDown") : t("engineDescBrowser");
       drop.textContent = t("dropDescBrowser");
     }
+    $("opt-server-rewrite-wrap").hidden = !(useServer() && server.reachable);   // nothing to rewrite with otherwise
   }
 
   async function probeServer(showStatus) {
@@ -712,7 +713,7 @@
       const url = URL.createObjectURL(out.blob); liveUrls.push(url);
       const newName = file.name.replace(/(\.[^.]+)?$/, (m) => `_cleaned${m || ""}`);
       ui.icon.textContent = out.suspicious ? "🧹" : "✅";
-      ui.status.textContent = t("fileDone", { from: fmtBytes(file.size), to: fmtBytes(out.blob.size), engine: viaServer ? t("viaServer") : t("viaBrowser") });
+      ui.status.textContent = t("fileDone", { from: fmtBytes(file.size), to: fmtBytes(out.blob.size), engine: viaServer && !out.onDevice ? t("viaServer") : t("viaBrowser") });
       ui.findings.replaceChildren();
       for (const line of out.findings) ui.findings.appendChild(el("div", null, "• " + line));
       const a = el("a", "btn btn-primary", "💾 " + t("download")); a.href = url; a.download = newName; ui.actions.appendChild(a);
@@ -791,9 +792,24 @@
   async function cleanViaServer(file, ext) {
     const u8 = new Uint8Array(await file.arrayBuffer());
     const opts = textOptions();
-    const options = { nfkc: opts.nfkc, aggressive_homoglyphs: opts.aggressiveHomoglyphs, keep_non_ai_metadata: $("opt-keep-meta").checked, also_layer_a_text: true };
+    const options = WmApi.cleanOptions({
+      nfkc: opts.nfkc, aggressiveHomoglyphs: opts.aggressiveHomoglyphs, keepMeta: $("opt-keep-meta").checked,
+      plainText: PLAIN_TEXT_EXT.has(ext), rewrite: $("opt-server-rewrite").checked,
+    });
     const insp = await WmApi.inspect(u8, file.name);
-    const res = await WmApi.clean(u8, file.name, options);
+    let res;
+    try {
+      res = await WmApi.clean(u8, file.name, options);
+    } catch (e) {
+      /* Services up to v0.7.0 have no layer_b option and always rewrite plain
+       * text. Retrying without it would do the one thing the user left off, so
+       * the file is cleaned here instead, and the card says so. */
+      if (!WmApi.isUnknownOption(e, "layer_b")) throw e;
+      if (file.size > BROWSER_MAX_BYTES) throw new Error(t("errTooLarge", { size: fmtBytes(file.size), limit: fmtBytes(BROWSER_MAX_BYTES), engine: t("viaBrowser") }));
+      const out = await cleanInBrowser(file, ext);
+      out.findings.push(t("serverNoLayerB"));
+      return { ...out, onDevice: true };
+    }
     const data = WmApi.base64ToBytes(res.cleaned);
     const findings = [];
     const rep = insp.report || {};

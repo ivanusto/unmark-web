@@ -62,6 +62,11 @@
 
 API 金鑰只會以 `Authorization: Bearer …` 送往你所設定的 URL，而且只有在勾選 *記住於此瀏覽器* 時才會存入 `localStorage`。
 
+連上伺服器後，「檔案與媒體」分頁有兩個選項會影響結果：
+
+- **讓伺服器改寫 TXT 檔（Layer B）**：預設不勾選，只在使用伺服器時顯示。上游服務清理純文字時，除非另外指定，否則會用它設定的模型改寫內容。不勾選時，頁面會送出 `layer_b: false`，只移除隱形字元。上游 v0.7.0 與更早的版本沒有這個選項，頁面會改在本機清理並註明。勾選後用字會改變，文字也會送到該模型。
+- **保留非 AI 中繼資料**：也適用於 DOCX、XLSX、PPTX。不勾選時，文件本身的標題、修訂次數、狀態與語言會一併清空（需要比 v0.7.0 新的服務）。作者欄位則不論是否勾選都會清除。
+
 ## AI 改寫（選用，僅限本機）
 
 清洗只處理記號，不會動到文句本身。如果你還想把文字從 AI 的腔調裡改寫出來，`serve_local.py` 可以代理**你自己的 OpenAI 相容對話端點**，本機模型或任何你自架的服務都行：
@@ -242,6 +247,12 @@ node scripts/check-upstream.mjs                                                 
 ## 版本紀錄
 
 各版完整說明見 [releases](https://github.com/ivanusto/unmark-web/releases)。
+
+### [v0.14.0](https://github.com/ivanusto/unmark-web/releases/tag/v0.14.0)
+
+- **連接伺服器時，除非你要求，否則不再改寫 TXT 檔。** 上游的 `/clean` 預設會對純文字執行 Layer B 改寫，所以 `.txt` 拿回來時已被模型改過用字，沒有設定模型時則以 400 失敗。頁面現在會送出 `layer_b: false`（[#474](https://github.com/guillaumemeyer/watermarks-remover/pull/474)），只移除隱形字元。新的核取方塊「讓伺服器改寫 TXT 檔（Layer B）」可以重新開啟改寫。上游 v0.7.0 不認得這個選項，頁面會改在本機清理，並在結果卡片註明。
+- **「保留非 AI 中繼資料」在伺服器上也適用於 Office 文件。** 預設不勾選，此時 DOCX、XLSX、PPTX 的標題、修訂次數、狀態與語言也會清空（[#476](https://github.com/guillaumemeyer/watermarks-remover/pull/476)），與上游自己的 `clean_file.py` 規則相同。要保留請勾選。上游 v0.7.0 對 Office 文件不理會這個設定，標題會保留。
+- 2242 個測試。
 
 ### [v0.13.2](https://github.com/ivanusto/unmark-web/releases/tag/v0.13.2)
 

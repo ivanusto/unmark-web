@@ -67,6 +67,11 @@ Three consequences of the container rules that surprise people:
 
 The API key is only sent as `Authorization: Bearer …` to the URL you configured, and only stored in `localStorage` if you tick *Remember in this browser*.
 
+Two options on the *Files & media* tab matter once a server is connected:
+
+- **Let the server rewrite TXT files (Layer B)**, off by default and shown only while a server is in use. Upstream's service rewrites plain text with the model it is configured with unless told not to. Left off, the page sends `layer_b: false` and only invisible characters go. Upstream v0.7.0 and older have no such option, so there the page cleans the file on this device and says so. Ticked, the wording changes and the text goes to that model.
+- **Keep non-AI metadata** also covers DOCX, XLSX and PPTX. Unticked, the document's own title, revision, status and language are cleared too (needs a service newer than v0.7.0); author fields are cleared either way.
+
 ## AI rewrite (optional, local only)
 
 Cleaning strips the marks; it does not touch the prose. If you also want the text rewritten out of its AI cadence, `serve_local.py` can proxy an **OpenAI-compatible chat endpoint of your own**: a local model runner, or anything else you host:
@@ -247,6 +252,12 @@ No build step, no dependencies at runtime. CSP: `default-src 'self'; connect-src
 ## Changelog
 
 Full notes on each [release](https://github.com/ivanusto/unmark-web/releases).
+
+### [v0.14.0](https://github.com/ivanusto/unmark-web/releases/tag/v0.14.0)
+
+- **A connected server no longer rewrites TXT files unless you ask.** Upstream's `/clean` runs a Layer B rewrite on plain text by default, so a `.txt` came back reworded by a model, or failed with a 400 when no model was configured. The page now sends `layer_b: false` ([#474](https://github.com/guillaumemeyer/watermarks-remover/pull/474)) and only invisible characters are removed. The new checkbox *Let the server rewrite TXT files (Layer B)* turns the rewrite back on. Upstream v0.7.0 does not know the option; the page then cleans the file on this device and says so on the result card.
+- ***Keep non-AI metadata* now covers Office documents on a server.** Unticked, which is the default, DOCX, XLSX and PPTX also lose their title, revision, status and language ([#476](https://github.com/guillaumemeyer/watermarks-remover/pull/476)), the rule upstream's own `clean_file.py` follows. Tick it to keep them. Upstream v0.7.0 ignores this for Office documents and keeps the title.
+- 2242 tests.
 
 ### [v0.13.2](https://github.com/ivanusto/unmark-web/releases/tag/v0.13.2)
 
